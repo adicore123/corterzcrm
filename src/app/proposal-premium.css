@@ -135,6 +135,38 @@
   background: var(--med-sea-deep);
 }
 
+.proposal-header-approved-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proposal-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.proposal-status-chip.is-approved {
+  background: #e6f5ec;
+  color: #165e39;
+  border: 1px solid #b5dec6;
+}
+
+.proposal-header-cta.is-approved {
+  background: #165e39;
+}
+
+.proposal-header-cta.is-approved:hover {
+  background: #114b2d;
+}
+
 /* ============================================================================
    SECTION 01 — EXPANDED CINEMATIC 3D MEDITERRANEAN HERO (V2)
    ============================================================================ */
@@ -165,6 +197,12 @@
   width: 100%;
   height: 100%;
   cursor: grab;
+  opacity: 0;
+  transition: opacity 0.42s ease;
+}
+
+.proposal-beach-stage.is-ready {
+  opacity: 1;
 }
 
 .proposal-beach-stage:active {
@@ -215,9 +253,9 @@
   position: relative;
   z-index: 3;
   width: 100%;
-  padding: clamp(16px, 2.1vw, 30px);
+  padding: clamp(16px, 2vw, 28px);
   display: grid;
-  grid-template-columns: minmax(320px, 445px) minmax(0, 1fr);
+  grid-template-columns: minmax(290px, 376px) minmax(0, 1fr);
   align-items: center;
   gap: 24px;
   pointer-events: none;
@@ -225,12 +263,12 @@
 
 .proposal-hero-content {
   pointer-events: auto;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.94);
   border-radius: 24px;
-  padding: clamp(18px, 1.8vw, 26px);
+  padding: clamp(18px, 1.8vw, 24px);
   box-shadow:
     0 24px 64px rgba(16, 33, 43, 0.13),
     inset 0 1px 0 rgba(255, 255, 255, 0.96);
@@ -291,48 +329,54 @@
 }
 
 .proposal-hero-QuickSpecs {
-  margin-top: 18px;
-  padding-top: 16px;
+  margin-top: 14px;
+  padding-top: 14px;
   border-top: 1px solid var(--med-border);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .proposal-hero-QuickSpecs > div {
-  background: rgba(247, 242, 232, 0.65);
-  border: 1px solid rgba(16, 33, 43, 0.07);
-  border-radius: 13px;
-  padding: 9px 12px;
+  background: rgba(247, 242, 232, 0.72);
+  border: 1px solid rgba(16, 33, 43, 0.08);
+  border-radius: 12px;
+  padding: 8px 10px;
 }
 
 .proposal-hero-QuickSpecs dt {
   color: var(--med-text-muted);
-  font-size: 0.71rem;
-  font-weight: 680;
+  font-size: 0.69rem;
+  font-weight: 700;
 }
 
 .proposal-hero-QuickSpecs dd {
   margin-top: 2px;
   color: var(--med-text-primary);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 780;
 }
 
 .proposal-hero-commercial-bar {
-  margin-top: 20px;
-  padding-top: 18px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--med-border);
   display: grid;
-  gap: 16px;
+  gap: 10px;
+}
+
+.proposal-hero-approved-box {
+  display: grid;
+  gap: 10px;
 }
 
 .proposal-hero-price-block {
+  margin-top: 12px;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 4px 12px;
 }
 
 .proposal-hero-price-block > span {
@@ -362,17 +406,18 @@
 }
 
 .proposal-primary-cta {
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 50px;
-  padding: 12px 18px;
+  min-height: 48px;
+  padding: 11px 18px;
   border-radius: 14px;
   background: var(--med-accent-primary);
   color: #fff;
   font-weight: 780;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   box-shadow: 0 12px 28px rgba(200, 30, 43, 0.25);
   transition: background 0.2s ease, transform 0.2s ease;
 }
@@ -380,6 +425,15 @@
 .proposal-primary-cta:hover {
   background: var(--med-accent-hover);
   transform: translateY(-1px);
+}
+
+.proposal-primary-cta.is-approved {
+  background: #165e39;
+  box-shadow: 0 10px 24px rgba(22, 94, 57, 0.22);
+}
+
+.proposal-primary-cta.is-approved:hover {
+  background: #114b2d;
 }
 
 .proposal-secondary-cta {
@@ -506,12 +560,144 @@
 
 .proposal-scene-fallback-product {
   position: absolute;
-  inset: 14% 8% 14% 42%;
+  inset: 14% 8% 12% 42%;
+  display: grid;
+  place-items: center;
 }
 
 .proposal-scene-fallback-product img {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 24px 28px rgba(16, 33, 43, 0.25));
+  filter: drop-shadow(0 20px 24px rgba(16, 33, 43, 0.28));
+}
+
+/* ============================================================================
+   CHAPTER NAVIGATION — SLIM STICKY SIDE RAIL (DESKTOP) & COMPACT BAR (MOBILE)
+   ============================================================================ */
+.proposal-chapter-shell {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 3vw, 44px);
+}
+
+.proposal-chapters-main {
+  min-width: 0;
+}
+
+.proposal-chapter-section {
+  scroll-margin-top: 96px;
+}
+
+.proposal-chapter-rail {
+  position: sticky;
+  top: 96px;
+  z-index: 10;
+  padding-top: clamp(28px, 3vw, 44px);
+}
+
+.proposal-chapter-rail-nav {
+  display: grid;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--med-border);
+  box-shadow: 0 12px 32px rgba(11, 36, 51, 0.05);
+}
+
+.proposal-chapter-rail-title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--med-text-muted);
+  padding: 0 10px 4px;
+}
+
+.proposal-chapter-rail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.proposal-chapter-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  color: var(--med-text-secondary);
+  font-size: 0.86rem;
+  font-weight: 660;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.proposal-chapter-link:hover {
+  background: rgba(11, 36, 51, 0.05);
+  color: var(--med-text-primary);
+}
+
+.proposal-chapter-link.is-active,
+.proposal-chapter-link[aria-current="location"] {
+  background: #fbeceb;
+  color: #891c25;
+  font-weight: 760;
+}
+
+.proposal-chapter-link.is-active::before,
+.proposal-chapter-link[aria-current="location"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--med-accent-primary);
+}
+
+.proposal-chapter-num {
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
+.proposal-mobile-chapters {
+  display: none;
+}
+
+.proposal-stage-bar-label {
+  font-size: 0.72rem;
+  font-weight: 780;
+  color: var(--med-text-muted);
+  padding-inline: 8px 4px;
+  white-space: nowrap;
+}
+
+.proposal-price-unit-note {
+  font-size: 0.78rem;
+  font-weight: 560;
+  color: var(--med-text-muted);
+}
+
+.proposal-next-steps-heading {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--med-text-primary);
+  margin: 0;
+}
+
+.proposal-accept-success {
+  scroll-margin-top: 110px;
 }
 
 /* ============================================================================
@@ -1821,7 +2007,11 @@
    ============================================================================ */
 @media (max-width: 1120px) {
   .proposal-hero-inner {
-    grid-template-columns: minmax(320px, 470px) minmax(0, 1fr);
+    grid-template-columns: minmax(280px, 355px) minmax(0, 1fr);
+  }
+  .proposal-chapter-shell {
+    grid-template-columns: 162px minmax(0, 1fr);
+    gap: 20px;
   }
   .proposal-layout {
     grid-template-columns: minmax(0, 1fr) minmax(320px, 0.78fr);
@@ -1835,6 +2025,62 @@
   }
   .proposal-highlight-grid {
     gap: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .proposal-chapter-shell {
+    display: block;
+  }
+  .proposal-chapter-rail {
+    display: none;
+  }
+  .proposal-mobile-chapters {
+    display: block;
+    position: sticky;
+    top: 66px;
+    z-index: 26;
+    margin-top: 14px;
+    padding: 8px clamp(14px, 3vw, 24px);
+    background: rgba(250, 246, 238, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--med-border);
+    border-bottom: 1px solid var(--med-border);
+  }
+  .proposal-mobile-chapters-inner {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .proposal-mobile-chapters-inner::-webkit-scrollbar {
+    display: none;
+  }
+  .proposal-mobile-chapter-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--med-border);
+    background: #fff;
+    color: var(--med-text-secondary);
+    font-size: 0.8rem;
+    font-weight: 720;
+    white-space: nowrap;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  .proposal-mobile-chapter-pill.is-active,
+  .proposal-mobile-chapter-pill[aria-current="location"] {
+    background: var(--med-text-primary);
+    border-color: var(--med-text-primary);
+    color: #fff;
+  }
+  .proposal-chapter-section {
+    scroll-margin-top: 128px;
   }
 }
 
@@ -1960,16 +2206,29 @@
     font-size: 1.22rem;
     color: var(--med-text-primary);
   }
-  .proposal-mobile-action a {
-    display: grid;
-    place-items: center;
-    min-height: 48px;
+  .proposal-scene-fallback-product {
+    inset: 14% 8% 12% 8%;
+  }
+  .proposal-header-approved-group .proposal-status-chip {
+    display: none;
+  }
+  .proposal-mobile-action a,
+  .proposal-mobile-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 46px;
     padding: 0 18px;
     background: var(--med-accent-primary);
     color: #fff;
     border-radius: 12px;
     font-weight: 780;
     font-size: 0.84rem;
+    white-space: nowrap;
+  }
+  .proposal-mobile-cta.is-approved {
+    background: #165e39;
   }
 }
 
@@ -2045,8 +2304,8 @@
     margin-inline: 15px;
   }
   .proposal-hero-QuickSpecs {
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
   .proposal-spec-grid {
     gap: 8px;

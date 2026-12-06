@@ -94,7 +94,7 @@ function isVagueSpec(label: string, value: string): boolean {
  * SECTION 02 — Key Product Highlights
  * Strictly renders verified specifications with computed Wh energy when both V and Ah exist.
  */
-export function ProductHighlights({ model }: { model: CatalogModel }) {
+export function ProductHighlights({ model, summary }: { model: CatalogModel; summary?: string }) {
   const specs = (model.specs ?? []).filter((s) => !isVagueSpec(s.label, s.value));
   const usedLabels = new Set<string>();
   const items: HighlightItem[] = [];
@@ -141,9 +141,13 @@ export function ProductHighlights({ model }: { model: CatalogModel }) {
   return (
     <section className="proposal-highlights" id="proposal-highlights" aria-labelledby="highlights-title">
       <div className="proposal-section-heading">
-        <span>02 / נתוני מפתח ומאפייני ליבה</span>
-        <h2 id="highlights-title">הנדסה מדויקת. נוכחות שמורגשת בכל נסיעה.</h2>
-        <p>נתוני הליבה המאומתים של {model.name} מתוך מפרט הדגם הרשמי של קורטז.</p>
+        <span>01 / סקירה ונתוני ליבה</span>
+        <h2 id="highlights-title">
+          סקירת <bdi dir="ltr">{model.name}</bdi>
+        </h2>
+        <p>
+          {summary || `נתוני הליבה המאומתים של ${model.name} מתוך מפרט הדגם הרשמי של קורטז.`}
+        </p>
       </div>
 
       {items.length > 0 ? (

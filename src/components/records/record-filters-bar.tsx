@@ -60,7 +60,14 @@ export function RecordFiltersBar({
 
   useEffect(() => {
     latestRef.current = { q, status, delay, sort };
-  }, [q, status, delay, sort]);
+    try {
+      const target = buildFilterHref("", { q, status, delay, sort });
+      if (target) window.sessionStorage.setItem(`cortez.filters.${module}`, target);
+      else window.sessionStorage.removeItem(`cortez.filters.${module}`);
+    } catch {
+      /* Ignore storage unavailability */
+    }
+  }, [q, status, delay, sort, module]);
 
   useEffect(() => {
     return () => {

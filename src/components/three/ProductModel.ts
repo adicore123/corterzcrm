@@ -36,11 +36,6 @@ function evalCoastalHeightJS(x: number, z: number): number {
   return 0.31 * (1.0 - Math.exp(-d * 0.68)) + duneUndulation;
 }
 
-/**
- * 2.5D Volumetric Relief Vertex Shader for Path 2 Cutout Rig:
- * Samples silhouette thickness to bulge interior frame & tire vertices forward by up to 7.5 cm,
- * giving real 3D stereo parallax within the ±18° azimuth window.
- */
 const cutoutProductVertex = /* glsl */ `
 uniform sampler2D uMap;
 uniform float uHasAlpha;
@@ -52,7 +47,7 @@ float sampleAlpha(vec2 uv) {
   vec4 s = texture2D(uMap, clamp(uv, 0.001, 0.999));
   if (uHasAlpha > 0.5) return s.a;
   float lum = dot(s.rgb, vec3(0.299, 0.587, 0.114));
-  return 1.0 - smoothstep(0.90, 0.985, lum);
+  return 1.0 - smoothstep(0.84, 0.96, lum);
 }
 
 void main() {
@@ -64,7 +59,7 @@ void main() {
   float aW = sampleAlpha(uv - vec2(0.025, 0.0));
   float thickness = clamp((aC + aN + aS + aE + aW) * 0.2, 0.0, 1.0);
 
-  vec3 displaced = position + vec3(0.0, 0.0, thickness * 0.072);
+  vec3 displaced = position + vec3(0.0, 0.0, thickness * 0.064);
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
   vWorldPos = worldPos.xyz;
   gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -72,14 +67,11 @@ void main() {
 `;
 
 /**
- * Mode B Scene-Graded Volumetric Relief Fragment Shader:
- * - Reconstructs 3D cylindrical tube/tire surface normals from alpha distance field + luminance gradient
- * - Grades the product to match the live Mediterranean scene lighting:
- *   * Warm directional key light from the sun side (uSunDir)
- *   * Cool azure sky fill on upper surfaces
- *   * Warm golden sand bounce on lower tires, fork, and chainstay
- *   * Subtle clearcoat specular highlight that shifts dynamically as the camera orbits
- * - Grounds the tires into the sand with bottom contact occlusion
+ * Calibrated Linear-to-sRGB Volumetric Relief Fragment Shader:
+ * - Properly encodes Linear -> ToneMapped -> sRGB via Three.js chunks so dark tires, frame & fork
+ *   are NEVER gamma-crushed to black
+ * - Adds front-quarter fill light + warm sand bounce to reveal tire treads, fork stanchions & frame details
+ * - Subtle tire contact grounding at the sand line
  */
 const cutoutProductFragment = /* glsl */ `
 uniform sampler2D uMap;
@@ -92,7 +84,7 @@ varying vec2 vUv;
 varying vec3 vWorldPos;
 
 float luma(vec3 c) {
-  return dot(c, vec3(0.299, 0.587, 0.114));
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
 float studioBackdropAlpha(vec4 s, vec2 uv) {
@@ -102,9 +94,10 @@ float studioBackdropAlpha(vec4 s, vec2 uv) {
   float sat = (maxC - minC) / max(maxC, 0.001);
   float lum = luma(s.rgb);
   float edgeDist = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  float paperWhite = smoothstep(0.89, 0.985, lum) * (1.0 - smoothstep(0.02, 0.14, sat));
+  // Threshold calibrated for linear RGB texture values (~0.80 linear ≈ 0.90 sRGB)
+  float paperWhite = smoothstep(0.76, 0.95, lum) * (1.0 - smoothstep(0.02, 0.14, sat));
   float borderBoost = 1.0 - smoothstep(0.0, 0.12, edgeDist);
-  return s.a * (1.0 - clamp(paperWhite * (0.85 + 0.15 * borderBoost), 0.0, 1.0));
+  return s.a * (1.0 - clamp(paperWhite * (0.86 + 0.14 * borderBoost), 0.0, 1.0));
 }
 
 void main() {
@@ -112,50 +105,65 @@ void main() {
   float alpha = studioBackdropAlpha(center, vUv);
   if (alpha < 0.03) discard;
 
-  // 4-tap neighbor sampling for anti-aliased alpha & synthetic 3D normal reconstruction
-  vec4 sN = texture2D(uMap, vUv + vec2(0.0, uTexel.y * 1.8));
-  vec4 sS = texture2D(uMap, vUv - vec2(0.0, uTexel.y * 1.8));
-  vec4 sE = texture2D(uMap, vUv + vec2(uTexel.x * 1.8, 0.0));
-  vec4 sW = texture2D(uMap, vUv - vec2(uTexel.x * 1.8, 0.0));
+  vec4 sN = texture2D(uMap, vUv + vec2(0.0, uTexel.y * 1.6));
+  vec4 sS = texture2D(uMap, vUv - vec2(0.0, uTexel.y * 1.6));
+  vec4 sE = texture2D(uMap, vUv + vec2(uTexel.x * 1.6, 0.0));
+  vec4 sW = texture2D(uMap, vUv - vec2(uTexel.x * 1.6, 0.0));
 
   float aN = studioBackdropAlpha(sN, vUv);
   float aS = studioBackdropAlpha(sS, vUv);
   float aE = studioBackdropAlpha(sE, vUv);
   float aW = studioBackdropAlpha(sW, vUv);
-  float smoothAlpha = clamp(alpha * 0.56 + (aN + aS + aE + aW) * 0.11, 0.0, 1.0);
+  float smoothAlpha = clamp(alpha * 0.58 + (aN + aS + aE + aW) * 0.105, 0.0, 1.0);
 
-  // Reconstruct 3D surface normal from silhouette bevel + local luminance relief
-  float bevelX = (aW - aE) * 0.65 + (luma(sW.rgb) - luma(sE.rgb)) * 0.35;
-  float bevelY = (aS - aN) * 0.65 + (luma(sS.rgb) - luma(sN.rgb)) * 0.35;
-  vec3 N = normalize(vec3(bevelX * 1.35, bevelY * 1.35, 1.0));
+  // Reconstruct subtle 3D tube/tire normal
+  float bevelX = (aW - aE) * 0.55 + (luma(sW.rgb) - luma(sE.rgb)) * 0.35;
+  float bevelY = (aS - aN) * 0.55 + (luma(sS.rgb) - luma(sN.rgb)) * 0.35;
+  vec3 N = normalize(vec3(bevelX * 1.15, bevelY * 1.15, 1.0));
 
   vec3 L = normalize(uSunDir);
   vec3 V = normalize(uCameraPos - vWorldPos);
   vec3 H = normalize(L + V);
 
-  // Scene-matched lighting: warm key from sun, cool sky fill on top, warm sand bounce underneath
+  // Front-quarter fill light ensures camera-facing tires, fork & dark frame are clearly sculpted
+  vec3 fillDir = normalize(vec3(0.45, 0.35, 0.82));
+  float frontFill = max(0.0, dot(N, fillDir));
   float sunKey = max(0.0, dot(N, L));
   float skyTop = clamp(0.5 + 0.5 * N.y, 0.0, 1.0);
-  float sandBounceMask = smoothstep(0.42, 0.02, vUv.y) * clamp(0.5 - 0.5 * N.y, 0.2, 1.0);
+  float sandBounceMask = smoothstep(0.44, 0.02, vUv.y) * clamp(0.5 - 0.5 * N.y, 0.25, 1.0);
 
-  vec3 gradedColor = center.rgb * (0.91 + 0.14 * sunKey);
-  // Warm golden sun rim on sunward tube edges
-  float sunRim = clamp((smoothAlpha - aW) * 0.62 + (smoothAlpha - aN) * 0.42, 0.0, 1.0);
-  gradedColor += vec3(0.16, 0.12, 0.07) * sunRim;
-  // Cool sky fill whisper on upper frame
-  gradedColor += vec3(0.02, 0.035, 0.05) * skyTop * 0.45;
-  // Warm sand bounce onto underside of tires and downtube
-  gradedColor = mix(gradedColor, gradedColor * vec3(1.06, 0.99, 0.88) + vec3(0.05, 0.04, 0.025), sandBounceMask * 0.55);
+  // Gentle shadow lift in linear space targeting dark rubber tires, black frame & fork tubes
+  float baseLum = luma(center.rgb);
+  float darkLiftMask = 1.0 - smoothstep(0.015, 0.22, baseLum);
+  vec3 liftedBase = center.rgb + vec3(0.022, 0.024, 0.027) * darkLiftMask * (0.65 + 0.35 * frontFill);
 
-  // Clearcoat & alloy micro-specular response to camera movement
-  float clearcoatSpec = pow(max(0.0, dot(N, H)), 36.0) * 0.08 * smoothstep(0.15, 0.75, luma(center.rgb));
-  gradedColor += vec3(1.0, 0.94, 0.84) * clearcoatSpec;
+  vec3 gradedColor = liftedBase * (0.96 + 0.11 * sunKey + 0.09 * frontFill);
 
-  // Tire contact grounding occlusion at the sand sink line (bottom 4% of UV)
-  float tireGroundAO = smoothstep(0.0, 0.048, vUv.y);
-  gradedColor *= mix(0.68, 1.0, tireGroundAO);
+  // Subtle warm sun rim on sunward edges
+  float sunRim = clamp((smoothAlpha - aW) * 0.45 + (smoothAlpha - aN) * 0.32, 0.0, 1.0);
+  gradedColor += vec3(0.08, 0.065, 0.042) * sunRim;
+
+  // Soft Mediterranean sky top fill
+  gradedColor += vec3(0.014, 0.022, 0.032) * skyTop * (0.35 + 0.65 * darkLiftMask);
+
+  // Warm sand bounce on lower tires, crank & lower fork
+  gradedColor = mix(
+    gradedColor,
+    gradedColor * vec3(1.04, 1.00, 0.92) + vec3(0.024, 0.019, 0.011),
+    sandBounceMask * 0.42
+  );
+
+  // Controlled clearcoat & alloy highlight
+  float clearcoatSpec = pow(max(0.0, dot(N, H)), 44.0) * 0.055 * smoothstep(0.06, 0.55, baseLum);
+  gradedColor += vec3(1.0, 0.96, 0.88) * clearcoatSpec;
+
+  // Subtle tire-sand contact occlusion right at the bottom 3% contact patch
+  float tireGroundAO = smoothstep(0.0, 0.034, vUv.y);
+  gradedColor *= mix(0.76, 1.0, tireGroundAO);
 
   gl_FragColor = vec4(gradedColor, smoothAlpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -167,16 +175,19 @@ uniform float uTime;
 varying vec2 vUv;
 
 void main() {
-  if (vUv.y > 0.56) discard;
-  float ripple = sin(vUv.y * 42.0 + uTime * 2.2) * 0.0045 * vUv.y;
+  if (vUv.y > 0.40) discard;
+  float ripple = sin(vUv.y * 36.0 + uTime * 1.8) * 0.003 * vUv.y;
   vec2 sampleUv = clamp(vec2(vUv.x + ripple, vUv.y), 0.001, 0.999);
   vec4 s = texture2D(uMap, sampleUv);
-  float a = uHasAlpha > 0.5 ? s.a : (1.0 - smoothstep(0.90, 0.985, dot(s.rgb, vec3(0.299, 0.587, 0.114))));
+  float a = uHasAlpha > 0.5 ? s.a : (1.0 - smoothstep(0.78, 0.95, dot(s.rgb, vec3(0.2126, 0.7152, 0.0722))));
   if (a < 0.05) discard;
 
-  float fade = exp(-vUv.y * 5.4) * (1.0 - smoothstep(0.0, 0.56, vUv.y));
-  vec3 tinted = mix(s.rgb * 0.72, vec3(0.45, 0.38, 0.28), 0.35);
-  gl_FragColor = vec4(tinted, a * fade * 0.24);
+  float fade = exp(-vUv.y * 7.2) * (1.0 - smoothstep(0.0, 0.40, vUv.y));
+  vec3 tinted = mix(s.rgb * 0.65, vec3(0.32, 0.25, 0.17), 0.48);
+  // Very subtle grounding reflection so dry sand stays clean and natural
+  gl_FragColor = vec4(tinted, a * fade * 0.09);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -190,18 +201,19 @@ ${shorelineCommonGlsl}
 
 void main() {
   vUv = uv;
-  float heightOnPlane = (uv.y - 0.055) * uPhotoSize.y;
+  float heightOnPlane = max(0.0, uv.y - 0.04) * uPhotoSize.y;
   float localX = (uv.x - 0.5) * uPhotoSize.x;
 
   vec4 rootWorld = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
   vec3 sun = normalize(uSunDir);
-  float cotElev = 1.0 / max(sun.y, 0.22);
+  // Bounded projection length so mid-high sun creates a tight, grounded cast shadow
+  float cotElev = clamp(1.0 / max(sun.y, 0.30), 1.0, 2.4);
 
   vec2 projectedXZ = rootWorld.xz + vec2(
-    localX - sun.x * heightOnPlane * cotElev * 0.52,
-    -sun.z * heightOnPlane * cotElev * 0.45
+    localX - sun.x * heightOnPlane * cotElev * 0.42,
+    -sun.z * heightOnPlane * cotElev * 0.38
   );
-  float sandY = coastalTerrainHeight(projectedXZ) + 0.013;
+  float sandY = coastalTerrainHeight(projectedXZ) + 0.008;
   gl_Position = projectionMatrix * viewMatrix * vec4(projectedXZ.x, sandY, projectedXZ.y, 1.0);
 }
 `;
@@ -213,11 +225,11 @@ varying vec2 vUv;
 
 void main() {
   vec4 s = texture2D(uMap, vUv);
-  float a = uHasAlpha > 0.5 ? s.a : (1.0 - smoothstep(0.90, 0.985, dot(s.rgb, vec3(0.299, 0.587, 0.114))));
+  float a = uHasAlpha > 0.5 ? s.a : (1.0 - smoothstep(0.78, 0.95, dot(s.rgb, vec3(0.2126, 0.7152, 0.0722))));
   if (a < 0.08) discard;
-  float distanceSoftness = 1.0 - smoothstep(0.0, 0.95, vUv.y) * 0.58;
-  // Slightly blue-tinted shadow from the Mediterranean sky fill
-  gl_FragColor = vec4(vec3(0.06, 0.08, 0.12), a * 0.45 * distanceSoftness);
+  float distanceSoftness = 1.0 - smoothstep(0.0, 0.88, vUv.y) * 0.68;
+  // Natural soft warm-cool coastal cast shadow (never muddy black)
+  gl_FragColor = vec4(vec3(0.11, 0.13, 0.16), a * 0.30 * distanceSoftness);
 }
 `;
 
@@ -239,7 +251,7 @@ export function createProductModel(
   let ktx2: KTX2Loader | null = null;
 
   const targetAnchor = (isMobile: boolean) => {
-    const x = config.centerStage || isMobile ? 0.0 : -1.08;
+    const x = config.centerStage || isMobile ? 0.0 : -0.92;
     const z = isMobile ? 1.72 : 1.82;
     const y = evalCoastalHeightJS(x, z);
     return new THREE.Vector3(x, y, z);
@@ -277,10 +289,9 @@ export function createProductModel(
         const scale = targetSpan / maxDim;
 
         glbObject.scale.setScalar(scale);
-        // Sink tires 1.5 cm into the sand so nothing floats
         glbObject.position.set(
           -center.x * scale,
-          (-bounds.min.y) * scale - 0.015,
+          (-bounds.min.y) * scale - 0.014,
           -center.z * scale,
         );
         glbObject.rotation.y = -0.34;
@@ -288,6 +299,13 @@ export function createProductModel(
           if (node instanceof THREE.Mesh) {
             node.castShadow = true;
             node.receiveShadow = true;
+            // Ensure dark PBR materials receive rich environmental reflection
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.envMapIntensity = Math.max(m.envMapIntensity || 1, 1.25);
+              }
+            }
           }
         });
         group.add(glbObject);
@@ -324,7 +342,6 @@ export function createProductModel(
       const baseHeight = config.isMobile ? 1.44 : 1.66;
       const baseWidth = baseHeight * aspect;
 
-      // Subdivided 48x36 relief mesh for volumetric depth displacement
       const reliefGeo = new THREE.PlaneGeometry(baseWidth, baseHeight, 48, 36);
       const photoMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -338,16 +355,14 @@ export function createProductModel(
         fragmentShader: cutoutProductFragment,
         transparent: true,
         side: THREE.DoubleSide,
-        toneMapped: false,
+        toneMapped: true,
       });
 
       photoMesh = new THREE.Mesh(reliefGeo, photoMat);
-      // Tires sunk 1.6 cm into the sand (0.452 instead of 0.50) so nothing ever floats
-      photoMesh.position.set(0, baseHeight * 0.452, 0);
+      photoMesh.position.set(0, baseHeight * 0.455, 0);
       photoMesh.renderOrder = 6;
       group.add(photoMesh);
 
-      // Sun-projected silhouette shadow on the 3D sand
       const shadowGeo = new THREE.PlaneGeometry(1, 1, 24, 24);
       const shadowMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -366,7 +381,6 @@ export function createProductModel(
       shadowMesh.renderOrder = 4;
       group.add(shadowMesh);
 
-      // Wet-sand vertical mirror reflection beneath the wheels
       const reflGeo = new THREE.PlaneGeometry(baseWidth, baseHeight, 1, 1);
       const reflMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -379,11 +393,11 @@ export function createProductModel(
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        toneMapped: false,
+        toneMapped: true,
       });
       reflectionMesh = new THREE.Mesh(reflGeo, reflMat);
-      reflectionMesh.scale.y = -0.38;
-      reflectionMesh.position.set(0, -baseHeight * 0.16, 0.03);
+      reflectionMesh.scale.y = -0.32;
+      reflectionMesh.position.set(0, -baseHeight * 0.14, 0.03);
       reflectionMesh.renderOrder = 5;
       group.add(reflectionMesh);
 
@@ -415,13 +429,11 @@ export function createProductModel(
     },
     tick(timeSec: number, cameraPos?: THREE.Vector3) {
       if (glbObject) {
-        glbObject.position.y = -0.015 + Math.sin(timeSec * 0.9) * 0.003;
+        glbObject.position.y = -0.014 + Math.sin(timeSec * 0.9) * 0.002;
       }
       if (photoMesh && cameraPos) {
         const mat = photoMesh.material as THREE.ShaderMaterial;
         mat.uniforms.uCameraPos.value.copy(cameraPos);
-        // Subtle damped yaw compensation (45% of camera azimuth, clamped to ±10 deg)
-        // so the 2.5D relief rig never appears paper-thin while still feeling anchored to the sand
         const dx = cameraPos.x - group.position.x;
         const dz = Math.max(1.0, cameraPos.z - group.position.z);
         const camAzimuth = Math.atan2(dx, dz);

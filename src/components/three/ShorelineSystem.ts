@@ -22,7 +22,7 @@ ${shorelineCommonGlsl}
 void main() {
   vec4 worldBase = modelMatrix * vec4(position, 1.0);
   vec2 xz = worldBase.xz;
-  float h = coastalTerrainHeight(xz) + 0.012;
+  float h = coastalTerrainHeight(xz) + 0.010;
   vWorldPos = vec3(xz.x, h, xz.y);
   vShoreD = signedShoreDistance(xz);
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
@@ -42,26 +42,36 @@ ${foamGlsl}
 
 void main() {
   float surge = swashSurgeOffset(vWorldPos.x, uTime);
-  // Active swash front rib where incoming water breaks over the wet sand
-  float frontDist = vShoreD - (surge * 0.76 - 0.12);
-  float leadBand = exp(-pow(frontDist / 0.24, 2.0));
-  // Secondary trailing foam line left by previous wave cycle
-  float trailBand = exp(-pow((vShoreD - (surge * 0.32 - 0.45)) / 0.34, 2.0)) * 0.65;
+  float prevSurge = swashSurgeOffset(vWorldPos.x, uTime - 0.38);
+  // 0 when incoming surge pushes up the sand, 1 when wave retreats and foam breaks apart
+  float receding = smoothstep(0.05, -0.09, surge - prevSurge);
+
+  // Thin crisp leading foam edge
+  float frontDist = vShoreD - (surge * 0.74 - 0.10);
+  float leadBand = exp(-pow(frontDist / mix(0.18, 0.13, receding), 2.0)) * mix(0.86, 0.44, receding);
+
+  // Delicate trailing bubble lace left behind as the wave pulls back
+  float trailBand = exp(-pow((vShoreD - (surge * 0.30 - 0.42)) / 0.28, 2.0)) * mix(0.45, 0.62, receding);
 
   int oct = uQuality >= 1.0 ? 4 : 3;
-  float foam = organicFoamWeb(vWorldPos.xz * 1.4, uTime * 0.85, max(leadBand, trailBand), oct);
+  float scale = mix(1.45, 2.05, receding);
+  float foam = organicFoamWeb(vWorldPos.xz * scale, uTime * 0.78, max(leadBand, trailBand), oct);
+  // Extra organic breakup when retreating
+  float breakup = smoothstep(0.32, 0.72, valueNoise(vWorldPos.xz * 4.8 - vec2(0.0, uTime * 0.25)));
+  foam *= mix(1.0, breakup, receding * 0.65);
+
   if (foam < 0.02) discard;
 
-  float sunLit = clamp(uSunDir.y * 1.8 + 0.55, 0.6, 1.0);
-  vec3 foamCol = vec3(0.95, 0.96, 0.94) * sunLit;
-  gl_FragColor = vec4(foamCol, foam * 0.86);
+  float sunLit = clamp(uSunDir.y * 1.4 + 0.62, 0.68, 1.0);
+  vec3 foamCol = vec3(0.97, 0.97, 0.95) * sunLit;
+  gl_FragColor = vec4(foamCol, foam * 0.78);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
 /**
- * Dedicated shoreline swash-bore & dissolving lacy foam system bridging OceanSurface and SandTerrain.
+ * Dedicated shoreline swash & thin receding lacy foam system bridging OceanSurface and SandTerrain.
  */
 export function createShorelineSystem(
   scene: THREE.Scene,

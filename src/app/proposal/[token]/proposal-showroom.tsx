@@ -8,8 +8,8 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  Compass,
   Eye,
+  Images,
   Maximize2,
   Palette,
   Rotate3D,
@@ -56,7 +56,8 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
     return cleaned.length > 0 ? cleaned : normalizeGalleryImages([media.poster]);
   }, [model, primaryCutout, variants, media.poster]);
 
-  const [mode, setMode] = useState<"3d" | "photo">(media.kind === "3d" ? "3d" : "photo");
+  const hasVerified3D = media.kind === "3d";
+  const [mode, setMode] = useState<"3d" | "photo">(hasVerified3D ? "3d" : "photo");
   const [index, setIndex] = useState(0);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(variants[0]?.id ?? null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -67,11 +68,10 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
   const [photoLightingMode, setPhotoLightingMode] = useState<CoastalLightingMode>("daylight");
 
   const picture = photos[index] || toWebglTextureUrl(media.poster || "");
-  const show3d = mode === "3d" && media.kind === "3d";
+  const show3d = mode === "3d" && hasVerified3D;
   const studioFeatures = model.studio?.features ?? [];
   const selectedFeature = activeFeature !== undefined ? studioFeatures[activeFeature] : undefined;
 
-  // Ground the selected photo/variant on the live V3 3D Mediterranean beach stage
   const stageProductImage = useMemo(() => {
     return picture || primaryCutout;
   }, [picture, primaryCutout]);
@@ -100,23 +100,25 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
     >
       <div className="proposal-showroom-top">
         <div className="proposal-showroom-heading-group">
-          <span className="proposal-overline">במת תצוגה חיה וגוונים · CORTEZ 3D COASTAL STUDIO</span>
-          <strong className="proposal-showroom-title" dir="ltr">{model.name}</strong>
+          <span className="proposal-overline">02 / תצוגת הדגם</span>
+          <strong className="proposal-showroom-title">
+            <bdi dir="ltr">{model.name}</bdi>
+          </strong>
         </div>
         <span className="proposal-view-badge">
           {show3d ? (
             <>
-              <Box size={15} /> מודל תלת־ממדי מאומת
+              <Box size={15} aria-hidden /> מודל תלת־ממדי מאומת
             </>
           ) : (
             <>
-              <Camera size={15} /> צילומי מוצר
+              <Camera size={15} aria-hidden /> צילומי מוצר
             </>
           )}
         </span>
       </div>
 
-      {status === "error" && media.kind === "3d" && (
+      {status === "error" && hasVerified3D && (
         <div className="proposal-fallback-banner" role="status">
           <span>
             תצוגת התלת־ממד אינה זמינה כרגע — מוצגים צילומי המוצר. ניתן להמשיך לעיין בהצעה ולאשר אותה.
@@ -166,7 +168,7 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 unoptimized
               />
             ) : (
-              <span>{model.name}</span>
+              <span dir="ltr">{model.name}</span>
             )}
             <span className="proposal-loading" role="status">
               טוען מודל תלת־ממדי…
@@ -176,7 +178,6 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
 
         {!show3d && (
           <div className="proposal-coastal-photo-stage">
-            {/* Live Interactive V3 WebGL 2 Mediterranean Beach, Sun, Caustics & Fat-Tire Tracks Stage */}
             <BeachScene
               productName={model.name}
               productMode="photo"
@@ -187,8 +188,13 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
               interactiveDrag
             />
 
-            {/* Floating High-Res Studio Photo Preview Card (keeps .proposal-visual img visible & opens Lightbox) */}
-            <div className="proposal-studio-preview-card" onClick={() => setLightboxOpen(true)}>
+            {/* Floating Studio Photo Preview & Zoom Trigger */}
+            <button
+              type="button"
+              className="proposal-studio-preview-card"
+              onClick={() => setLightboxOpen(true)}
+              aria-label={`הגדלת צילום ${index + 1} מתוך ${Math.max(photos.length, 1)}`}
+            >
               <div className="proposal-studio-preview-thumb">
                 {picture ? (
                   <Image
@@ -200,17 +206,20 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                     unoptimized
                   />
                 ) : (
-                  <span>{model.name}</span>
+                  <span dir="ltr">{model.name}</span>
                 )}
               </div>
               <div className="proposal-studio-preview-meta">
-                <span>צילום {index + 1} מתוך {Math.max(photos.length, 1)}</span>
-                <strong>הגדלת צילום סטודיו</strong>
+                <span>
+                  צילום {index + 1} / {Math.max(photos.length, 1)}
+                </span>
+                <strong>הגדלת צילום</strong>
               </div>
-            </div>
+            </button>
 
-            {/* Interactive V3 Coastal Camera & Light Mood Controls */}
-            <div className="proposal-photo-stage-bar" role="group" aria-label="זוויות מצלמה ותאורת חוף">
+            {/* Clear Beach Camera Controls (explicitly labeled as beach camera, not model rotation) */}
+            <div className="proposal-photo-stage-bar" role="group" aria-label="הזזת מצלמת החוף ותאורה">
+              <span className="proposal-stage-bar-label">מצלמת החוף:</span>
               <button
                 type="button"
                 className="proposal-photo-stage-btn"
@@ -218,7 +227,7 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 onClick={() => handleShowroomPreset("wide", "daylight")}
               >
                 <Eye size={14} aria-hidden />
-                <span>מבט חוף רחב</span>
+                <span>מבט רחב</span>
               </button>
               <button
                 type="button"
@@ -227,7 +236,7 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 onClick={() => handleShowroomPreset("closeup")}
               >
                 <Camera size={14} aria-hidden />
-                <span>תקריב כלי על החול</span>
+                <span>תקריב</span>
               </button>
               <button
                 type="button"
@@ -235,8 +244,8 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 aria-pressed={photoCameraPreset === "sunset" && photoLightingMode === "golden"}
                 onClick={() => handleShowroomPreset("sunset", "golden")}
               >
-                <Compass size={14} aria-hidden />
-                <span>זווית שמש וים</span>
+                <Sunset size={14} aria-hidden />
+                <span>שקיעה</span>
               </button>
               <button
                 type="button"
@@ -251,18 +260,19 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 ) : (
                   <Sun size={14} aria-hidden />
                 )}
-                <span>{photoLightingMode === "golden" ? "שעת שקיעה זהובה" : "שמש ים־תיכונית"}</span>
+                <span>{photoLightingMode === "golden" ? "אור שקיעה" : "אור יום"}</span>
               </button>
             </div>
 
+            {/* Clear Photo Switching Overlay Controls */}
             {picture && (
-              <div className="proposal-photo-overlay-controls">
+              <div className="proposal-photo-overlay-controls" role="group" aria-label="החלפת צילום מוצר">
                 {photos.length > 1 && (
                   <>
                     <button
                       type="button"
                       className="proposal-photo-nav prev"
-                      aria-label="תמונה קודמת"
+                      aria-label="החלפה לצילום קודם"
                       onClick={() => setIndex((prev) => (prev - 1 + photos.length) % photos.length)}
                     >
                       <ChevronRight size={18} />
@@ -270,7 +280,7 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                     <button
                       type="button"
                       className="proposal-photo-nav next"
-                      aria-label="תמונה הבאה"
+                      aria-label="החלפה לצילום הבא"
                       onClick={() => setIndex((prev) => (prev + 1) % photos.length)}
                     >
                       <ChevronLeft size={18} />
@@ -291,9 +301,10 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
           </div>
         )}
 
+        {/* "סיבוב הדגם" is shown ONLY when a verified 3D model is active */}
         {show3d && status === "ready" && (
           <div className="proposal-drag-hint">
-            <Rotate3D size={16} /> גררו לסיבוב · בחרו מצב חקירה במובייל
+            <Rotate3D size={16} aria-hidden /> סיבוב הדגם · גררו לסיבוב מלא ב־360°
           </div>
         )}
 
@@ -316,7 +327,7 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
 
       <div className="proposal-showroom-toolbar">
         <div className="proposal-media-switch" role="group" aria-label="בחירת תצוגה">
-          {media.kind === "3d" && (
+          {hasVerified3D && (
             <button
               type="button"
               aria-pressed={show3d}
@@ -326,11 +337,11 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
                 setMode("3d");
               }}
             >
-              <Box size={17} /> תלת־ממד <RotateCcw size={14} />
+              <Rotate3D size={17} aria-hidden /> סיבוב הדגם (תלת־ממד) <RotateCcw size={14} aria-hidden />
             </button>
           )}
           <button type="button" aria-pressed={!show3d} onClick={() => setMode("photo")}>
-            <Camera size={17} /> צילומים ({photos.length})
+            <Images size={17} aria-hidden /> החלפת צילום ({photos.length})
           </button>
         </div>
 
@@ -359,8 +370,8 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
         )}
       </div>
 
-      {mode === "photo" && photos.length > 1 && (
-        <div className="proposal-thumbs" aria-label="גלריית צילומי מוצר">
+      {!show3d && photos.length > 1 && (
+        <div className="proposal-thumbs" role="group" aria-label="החלפת צילום מוצר">
           {photos.slice(0, 10).map((src, photoIndex) => (
             <button
               type="button"
@@ -377,8 +388,8 @@ export function ProposalShowroom({ model, media }: { model: CatalogModel; media:
 
       <p className="proposal-media-note">
         {show3d
-          ? "המוצר מוצג כמודל תלת־ממדי של הדגם. צבע, גרסה ואבזור יש לאמת מול פרטי ההצעה."
-          : "צילומי המוצר הרשמיים של קורטז מוצבים בבמת חוף הים התיכון החיה. ניתן לגרור לסיבוב זווית המבט, להחליף תאורת שמש/שקיעה ולעבור בין זוויות הצילום והגוונים."}
+          ? "מוצג מודל תלת־ממדי מאומת של הדגם — ניתן לסובב את הדגם מכל זווית. צבע ואבזור סופי לפי פרטי ההצעה."
+          : "המוצר מוצג בצילומי סטודיו רשמיים על במת החוף. החצים והתמונות הממוזערות מחליפים צילום, וכפתורי מצלמת החוף מזיזים את המצלמה בסביבת החוף."}
       </p>
 
       {lightboxOpen && picture && (

@@ -7,6 +7,7 @@ import { Dialog } from "radix-ui";
 import {
   Bike,
   CalendarDays,
+  ChevronLeft,
   ClipboardList,
   FileText,
   LayoutDashboard,
@@ -26,6 +27,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { labels, roleLabel } from "@/lib/presentation";
+import {
+  mobilePrimaryTabsForRole,
+  navigationGroupsForRole,
+  primaryActionForRole,
+  resolveActiveNavKey,
+  sidebarLabels,
+  workspaceTitleForRole,
+  type NavKey,
+} from "@/lib/sidebar-navigation";
 import type { PublicUser } from "@/lib/validation/models";
 import { requestJson } from "@/lib/client-api";
 import { Brand } from "./brand";
@@ -34,47 +44,32 @@ import { PwaInstallPrompt } from "./pwa-install-prompt";
 import { Button } from "./ui/button";
 import { ToastProvider } from "./ui/toast";
 
-const navigationGroups = [
-  {
-    groupLabel: "מבט על ומכירות",
-    items: [
-      ["dashboard", LayoutDashboard],
-      ["orders", PackagePlus],
-      ["quotes", FileText],
-      ["catalog", Sparkles],
-    ],
-  },
-  {
-    groupLabel: "מעבדה ותקינה",
-    items: [
-      ["repairs", Wrench],
-      ["standards", ClipboardList],
-      ["faults", ShieldAlert],
-    ],
-  },
-  {
-    groupLabel: "לקוחות וניהול",
-    items: [
-      ["customers", Users],
-      ["models", Bike],
-      ["settings", Settings],
-    ],
-  },
-] as const;
+const navigationIcons: Record<NavKey, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  orders: PackagePlus,
+  quotes: FileText,
+  catalog: Sparkles,
+  repairs: Wrench,
+  standards: ClipboardList,
+  faults: ShieldAlert,
+  customers: Users,
+  models: Bike,
+  settings: Settings,
+};
 
-type NavKey = (typeof navigationGroups)[number]["items"][number][0];
-
-const navigation: ReadonlyArray<readonly [NavKey, LucideIcon]> = [
-  ...navigationGroups[0].items,
-  ...navigationGroups[1].items,
-  ...navigationGroups[2].items,
-];
+const displayBadgeCount = (count: number) => (count > 99 ? "99+" : count);
 
 export type NavBadgeCounts = {
   orders: number;
   repairs: number;
   standards: number;
   quotes?: number;
+};
+
+type TooltipState = {
+  label: string;
+  detail?: string;
+  top: number;
 };
 
 export function Shell({
@@ -94,13 +89,59 @@ export function Shell({
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   const [navTarget, setNavTarget] = useState<{ key: NavKey; fromPath: string } | null>(null);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const pathname = usePathname();
   const initialPathRef = useRef(pathname);
   const router = useRouter();
-  const current = navigation.find(([key]) => pathname.startsWith("/" + key))?.[0] ?? "dashboard";
+  const current = resolveActiveNavKey(pathname);
   const activeKey: NavKey = navTarget && navTarget.fromPath === pathname ? navTarget.key : current;
   const isAgent = user.role === "agent";
+  const navigationGroups = navigationGroupsForRole(user.role);
+  const workspaceTitle = workspaceTitleForRole(user.role);
+  const primaryAction = primaryActionForRole(user.role);
+  const mobileTabs = mobilePrimaryTabsForRole(user.role);
+  const mobileDirectKeys = new Set<NavKey>([
+    ...mobileTabs.leading.map((t) => t.key),
+    ...mobileTabs.trailing.map((t) => t.key),
+  ]);
+  const isMoreActive = !mobileDirectKeys.has(activeKey);
   const isEditorScreen = pathname.endsWith("/new") || pathname.endsWith("/edit");
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      try {
+        setCollapsed(window.localStorage.getItem("cortez.sidebar.collapsed") === "true");
+      } catch {
+        /* Storage can be unavailable. */
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (!next) setTooltip(null);
+    try {
+      window.localStorage.setItem("cortez.sidebar.collapsed", String(next));
+    } catch {
+      /* Keep the current session setting. */
+    }
+  }
+
+  function showCompactTooltip(el: HTMLElement, label: string, detail?: string) {
+    if (!collapsed) return;
+    const rect = el.getBoundingClientRect();
+    setTooltip({
+      label,
+      detail,
+      top: rect.top + rect.height / 2,
+    });
+  }
+
+  function hideCompactTooltip() {
+    setTooltip(null);
+  }
 
   // Pre-warm full dynamic payloads for all primary modules
   useEffect(() => {
@@ -113,8 +154,8 @@ export function Shell({
 
     const priorityRoutes =
       user.role === "agent"
-        ? ["/orders", "/quotes", "/catalog", "/faults", "/dashboard"]
-        : ["/dashboard", "/orders", "/repairs", "/standards", "/customers", "/models", "/faults", "/quotes"];
+        ? ["/quotes", "/orders", "/catalog", "/dashboard", "/faults"]
+        : ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/standards", "/models", "/faults"];
 
     const timers: number[] = [];
     const bootTimer = window.setTimeout(() => {
@@ -148,8 +189,8 @@ export function Shell({
     try {
       await requestJson("/api/auth/logout", "POST");
       window.location.replace(new URL("/login", window.location.href));
-    } catch (error) {
-      setError((error as Error).message);
+    } catch (caught) {
+      setError((caught as Error).message);
       setSigningOut(false);
     }
   }
@@ -159,18 +200,38 @@ export function Shell({
       kind: "full" as NonNullable<Parameters<typeof router.prefetch>[1]>["kind"],
     });
 
-  function badgeForKey(key: NavKey): { count: number; tone: "red" | "amber" | "blue" } | null {
+  function badgeForKey(key: NavKey): { count: number; tone: "red" | "amber" | "blue"; description: string } | null {
     if (key === "orders" && badgeCounts.orders > 0) {
-      return { count: badgeCounts.orders, tone: isAgent ? "blue" : "red" };
+      return {
+        count: badgeCounts.orders,
+        tone: isAgent ? "blue" : "red",
+        description: isAgent
+          ? `${badgeCounts.orders} הזמנות פעילות`
+          : `${badgeCounts.orders} הזמנות חדשות לטיפול`,
+      };
     }
-    if (key === "repairs" && badgeCounts.repairs > 0) {
-      return { count: badgeCounts.repairs, tone: "blue" };
+    if (key === "repairs" && !isAgent && badgeCounts.repairs > 0) {
+      return {
+        count: badgeCounts.repairs,
+        tone: "blue",
+        description: `${badgeCounts.repairs} תיקונים פתוחים`,
+      };
     }
-    if (key === "standards" && badgeCounts.standards > 0) {
-      return { count: badgeCounts.standards, tone: "amber" };
+    if (key === "standards" && !isAgent && badgeCounts.standards > 0) {
+      return {
+        count: badgeCounts.standards,
+        tone: "amber",
+        description: `${badgeCounts.standards} תיקי תקינה בעיכוב`,
+      };
     }
     if (key === "quotes" && (badgeCounts.quotes ?? 0) > 0) {
-      return { count: badgeCounts.quotes ?? 0, tone: "blue" };
+      return {
+        count: badgeCounts.quotes ?? 0,
+        tone: "blue",
+        description: isAgent
+          ? `${badgeCounts.quotes} הצעות ממתינות לאישור`
+          : `${badgeCounts.quotes} הצעות במעקב`,
+      };
     }
     return null;
   }
@@ -179,71 +240,113 @@ export function Shell({
     const compact = !inDrawer && collapsed;
     return (
       <>
-        <div className="sidebar-brand">
+        {/* ZONE 1: Brand, Workspace Name & Single Primary Action */}
+        <div className={compact ? "sidebar-top is-compact" : "sidebar-top"}>
+          <div className={compact ? "sidebar-brand is-compact" : "sidebar-brand"}>
+            <Link
+              className="side-brand-link"
+              href="/dashboard"
+              prefetch={true}
+              aria-label={`קורטז · ${workspaceTitle}`}
+              onMouseEnter={(e) => compact && showCompactTooltip(e.currentTarget, "קורטז", workspaceTitle)}
+              onMouseLeave={hideCompactTooltip}
+              onFocus={(e) => compact && showCompactTooltip(e.currentTarget, "קורטז", workspaceTitle)}
+              onBlur={hideCompactTooltip}
+              onClick={(event) => {
+                if (!event.defaultPrevented) {
+                  setNavTarget({ key: "dashboard", fromPath: pathname });
+                  setDrawer(false);
+                }
+              }}
+            >
+              <span className="side-brand-mark">
+                <Brand compact={compact} />
+              </span>
+              {!compact && <span className="side-brand-caption">{workspaceTitle}</span>}
+            </Link>
+            {inDrawer && (
+              <Dialog.Close asChild>
+                <Button className="side-drawer-close" size="icon" variant="ghost" aria-label="סגירת תפריט">
+                  <X size={18} />
+                </Button>
+              </Dialog.Close>
+            )}
+          </div>
+
           <Link
-            href="/dashboard"
-            prefetch={true}
-            aria-label="קורטז · סקירה כללית"
-            onClick={(event) => {
-              if (!event.defaultPrevented) {
-                setNavTarget({ key: "dashboard", fromPath: pathname });
-                setDrawer(false);
-              }
+            href={primaryAction.href}
+            className="side-create"
+            aria-label={primaryAction.label}
+            onMouseEnter={(e) => compact && showCompactTooltip(e.currentTarget, primaryAction.label)}
+            onMouseLeave={hideCompactTooltip}
+            onFocus={(e) => compact && showCompactTooltip(e.currentTarget, primaryAction.label)}
+            onBlur={hideCompactTooltip}
+            onClick={() => {
+              setNavTarget({ key: primaryAction.key, fromPath: pathname });
+              setDrawer(false);
             }}
           >
-            <Brand compact={compact} />
+            <Plus size={19} strokeWidth={2.4} aria-hidden />
+            <span className={compact ? "sr-only" : "side-create-label"}>{primaryAction.label}</span>
+            {!compact && <ChevronLeft className="side-create-arrow" size={16} aria-hidden />}
           </Link>
-          {inDrawer && (
-            <Dialog.Close asChild>
-              <Button size="icon" variant="ghost" aria-label="סגירת תפריט">
-                <X size={22} />
-              </Button>
-            </Dialog.Close>
-          )}
         </div>
+
+        {/* ZONE 2: Unified Role-Oriented Navigation */}
         <nav className="side-nav" aria-label="ניווט ראשי">
           {navigationGroups.map((group) => (
-            <div className="side-nav-group" key={group.groupLabel}>
+            <div className="side-nav-group" role="group" aria-label={group.groupLabel} key={group.groupLabel}>
               {!compact && (
                 <span className="side-nav-group-label" aria-hidden="true">
                   {group.groupLabel}
                 </span>
               )}
-              {group.items.map(([key, Icon]) => {
+              {group.items.map((key) => {
+                const Icon = navigationIcons[key];
                 const href = "/" + key;
                 const badge = badgeForKey(key);
+                const badgeId = `nav-badge-${inDrawer ? "drawer" : "desktop"}-${key}`;
+                const isActive = activeKey === key;
                 return (
                   <Link
                     href={href}
                     key={key}
-                    prefetch={key !== "settings"}
+                    prefetch={true}
                     aria-label={labels[key]}
+                    aria-describedby={badge ? badgeId : undefined}
                     onPointerEnter={() => fullPrefetch(href)}
                     onTouchStart={() => fullPrefetch(href)}
+                    onMouseEnter={(e) => compact && showCompactTooltip(e.currentTarget, sidebarLabels[key], badge?.description)}
+                    onMouseLeave={hideCompactTooltip}
+                    onFocus={(e) => compact && showCompactTooltip(e.currentTarget, sidebarLabels[key], badge?.description)}
+                    onBlur={hideCompactTooltip}
                     onClick={(event) => {
                       if (!event.defaultPrevented) {
                         setNavTarget({ key, fromPath: pathname });
                         setDrawer(false);
                       }
                     }}
-                    aria-current={activeKey === key ? "page" : undefined}
-                    title={compact ? labels[key] : undefined}
+                    aria-current={isActive ? "page" : undefined}
                   >
-                    <Icon size={19} aria-hidden />
-                    <span className={compact ? "sr-only" : "side-nav-label"}>{labels[key]}</span>
+                    <span className="side-nav-icon" aria-hidden>
+                      <Icon size={19} strokeWidth={isActive ? 2.15 : 1.8} />
+                    </span>
+                    <span className={compact ? "sr-only" : "side-nav-label"}>{sidebarLabels[key]}</span>
                     {badge && !compact && (
                       <span
                         className={`side-nav-badge is-${badge.tone}`}
                         aria-hidden="true"
-                        title={
-                          key === "standards"
-                            ? `${badge.count} בעיכוב`
-                            : key === "orders"
-                              ? `${badge.count} הזמנות`
-                              : `${badge.count} פעילים`
-                        }
+                        title={badge.description}
                       >
-                        {badge.count}
+                        {displayBadgeCount(badge.count)}
+                      </span>
+                    )}
+                    {badge && compact && (
+                      <span className={`side-nav-alert is-${badge.tone}`} aria-hidden="true" />
+                    )}
+                    {badge && (
+                      <span id={badgeId} className="sr-only">
+                        {badge.description}
                       </span>
                     )}
                   </Link>
@@ -252,41 +355,61 @@ export function Shell({
             </div>
           ))}
         </nav>
+
+        {/* ZONE 3: Settings, Profile & Sign Out */}
         <div className="side-footer">
           <Link
-            className="profile"
+            className="side-settings"
             href="/settings"
             prefetch={false}
+            aria-label="הגדרות"
+            aria-current={activeKey === "settings" ? "page" : undefined}
             onPointerEnter={() => fullPrefetch("/settings")}
             onTouchStart={() => fullPrefetch("/settings")}
+            onMouseEnter={(e) => compact && showCompactTooltip(e.currentTarget, "הגדרות")}
+            onMouseLeave={hideCompactTooltip}
+            onFocus={(e) => compact && showCompactTooltip(e.currentTarget, "הגדרות")}
+            onBlur={hideCompactTooltip}
             onClick={(event) => {
               if (!event.defaultPrevented) {
                 setNavTarget({ key: "settings", fromPath: pathname });
                 setDrawer(false);
               }
             }}
-            title={compact ? user.name : undefined}
           >
-            <span className="avatar" aria-hidden>
-              {Array.from(user.name.trim())[0]?.toLocaleUpperCase()}
+            <span className="side-nav-icon" aria-hidden>
+              <Settings size={19} strokeWidth={activeKey === "settings" ? 2.15 : 1.8} />
             </span>
-            <span className={compact ? "sr-only" : "profile-text"}>
-              <strong>{user.name}</strong>
-              <small>{roleLabel[user.role]}</small>
-            </span>
+            <span className={compact ? "sr-only" : "side-nav-label"}>הגדרות</span>
           </Link>
-          <Button
-            className="signout"
-            onClick={signOut}
-            disabled={signingOut}
-            variant="ghost"
-            title={compact ? "התנתקות" : undefined}
-          >
-            <LogOut size={17} aria-hidden />
-            <span className={compact ? "sr-only" : undefined}>
-              {signingOut ? "מתנתק…" : "התנתקות"}
-            </span>
-          </Button>
+
+          <div className={compact ? "side-account is-compact" : "side-account"}>
+            <div className="profile" title={compact ? `${user.name} · ${roleLabel[user.role]}` : undefined}>
+              <span className="avatar" aria-hidden>
+                {Array.from(user.name.trim())[0]?.toLocaleUpperCase()}
+              </span>
+              <span className={compact ? "sr-only" : "profile-text"}>
+                <strong>{user.name}</strong>
+                <small>{roleLabel[user.role]}</small>
+              </span>
+            </div>
+            <Button
+              className="signout"
+              onClick={signOut}
+              disabled={signingOut}
+              size={compact ? "icon" : "sm"}
+              variant="ghost"
+              aria-label={signingOut ? "מתנתק…" : "התנתקות"}
+              onMouseEnter={(e) => compact && showCompactTooltip(e.currentTarget, "התנתקות")}
+              onMouseLeave={hideCompactTooltip}
+              onFocus={(e) => compact && showCompactTooltip(e.currentTarget, "התנתקות")}
+              onBlur={hideCompactTooltip}
+            >
+              <LogOut size={18} aria-hidden />
+              {!compact && <span>{signingOut ? "מתנתק…" : "התנתקות"}</span>}
+            </Button>
+          </div>
+
           {error && (
             <p className="side-error" role="alert">
               {error} <button onClick={() => router.refresh()}>רענון</button>
@@ -300,17 +423,17 @@ export function Shell({
   const quickCreateActions = isAgent
     ? [
         {
+          label: "הצעת מחיר חדשה",
+          desc: "הפקת הצעה ממותגת ושליחה בוואטסאפ",
+          href: "/quotes?new=1",
+          icon: FileText,
+          tone: "red",
+        },
+        {
           label: "הזמנה חדשה",
           desc: "פתיחת הזמנת סוכן מהירה ושליחה למורן",
           href: "/orders?new=1",
           icon: PackagePlus,
-          tone: "red",
-        },
-        {
-          label: "הצעת מחיר ללקוח",
-          desc: "הפקת הצעה ממותגת ושליחה בוואטסאפ",
-          href: "/quotes?new=1",
-          icon: FileText,
           tone: "blue",
         },
         {
@@ -323,7 +446,7 @@ export function Shell({
       ]
     : [
         {
-          label: "פתיחת תיקון במעבדה",
+          label: "פתיחת תיקון",
           desc: "קליטת כלי לתיקון עם לקוח ותמונות",
           href: "/repairs/new",
           icon: Wrench,
@@ -337,7 +460,7 @@ export function Shell({
           tone: "blue",
         },
         {
-          label: "הצעת מחיר ללקוח",
+          label: "הצעת מחיר חדשה",
           desc: "הפקת הצעת מחיר ממותגת ושליחה בוואטסאפ",
           href: "/quotes?new=1",
           icon: FileText,
@@ -359,10 +482,50 @@ export function Shell({
         },
       ];
 
+  function renderMobileTab(tab: (typeof mobileTabs.leading)[number]) {
+    const Icon = navigationIcons[tab.key];
+    const badge = badgeForKey(tab.key);
+    return (
+      <Link
+        key={tab.key}
+        href={tab.href}
+        prefetch={true}
+        aria-label={`ניווט תחתון: ${tab.ariaBase}${badge ? `, ${badge.description}` : ""}`}
+        aria-current={activeKey === tab.key ? "page" : undefined}
+        className={"mobile-tab-item" + (activeKey === tab.key ? " is-active" : "")}
+        onClick={() => setNavTarget({ key: tab.key, fromPath: pathname })}
+      >
+        <span className="mobile-tab-icon-wrap">
+          <Icon size={20} aria-hidden />
+          {badge && (
+            <span className={`mobile-tab-badge is-${badge.tone}`} aria-hidden="true">
+              {displayBadgeCount(badge.count)}
+            </span>
+          )}
+        </span>
+        <span>{tab.shortLabel}</span>
+      </Link>
+    );
+  }
+
   return (
     <ToastProvider>
       <div className={"app-shell" + (collapsed ? " is-collapsed" : "") + (isEditorScreen ? " is-editor-screen" : "")}>
-        <aside className="sidebar">{sideContent(false)}</aside>
+        <aside className="sidebar" aria-label="סרגל ניווט ראשי">
+          {sideContent(false)}
+        </aside>
+
+        {collapsed && tooltip && (
+          <div
+            className="side-floating-tooltip"
+            role="tooltip"
+            style={{ top: `${tooltip.top}px` }}
+          >
+            <strong>{tooltip.label}</strong>
+            {tooltip.detail && <small>{tooltip.detail}</small>}
+          </div>
+        )}
+
         <Dialog.Root open={drawer} onOpenChange={setDrawer}>
           <Dialog.Portal>
             <Dialog.Overlay className="dialog-overlay" />
@@ -372,6 +535,7 @@ export function Shell({
               {sideContent(true)}
             </Dialog.Content>
           </Dialog.Portal>
+
           <div className="workspace">
             <header className="topbar">
               <div className="topbar-start">
@@ -389,7 +553,7 @@ export function Shell({
                   className="collapse-menu"
                   size="icon"
                   variant="ghost"
-                  onClick={() => setCollapsed(!collapsed)}
+                  onClick={toggleCollapsed}
                   aria-label={collapsed ? "הרחבת סרגל ניווט" : "כיווץ סרגל ניווט"}
                   aria-expanded={!collapsed}
                 >
@@ -420,150 +584,35 @@ export function Shell({
 
         {!isEditorScreen && (
           <nav className="mobile-bottom-nav no-print" aria-label="ניווט מהיר בנייד">
-            {isAgent ? (
-              <>
-                <Link
-                  href="/orders"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: הזמנות"
-                  className={"mobile-tab-item" + (activeKey === "orders" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "orders", fromPath: pathname })}
-                >
-                  <span className="mobile-tab-icon-wrap">
-                    <PackagePlus size={20} aria-hidden />
-                    {badgeCounts.orders > 0 && (
-                      <span className="mobile-tab-badge" aria-hidden="true">
-                        {badgeCounts.orders}
-                      </span>
-                    )}
-                  </span>
-                  <span>הזמנות</span>
-                </Link>
-                <Link
-                  href="/quotes"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: הצעות מחיר"
-                  className={"mobile-tab-item" + (activeKey === "quotes" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "quotes", fromPath: pathname })}
-                >
-                  <span className="mobile-tab-icon-wrap">
-                    <FileText size={20} aria-hidden />
-                    {(badgeCounts.quotes ?? 0) > 0 && (
-                      <span className="mobile-tab-badge is-blue" aria-hidden="true">
-                        {badgeCounts.quotes}
-                      </span>
-                    )}
-                  </span>
-                  <span>הצעות</span>
-                </Link>
-                <button
-                  type="button"
-                  className="mobile-tab-fab"
-                  aria-label="פתיחת יצירה מהירה"
-                  onClick={() => setQuickOpen(true)}
-                >
-                  <span className="mobile-tab-fab-circle" aria-hidden>
-                    <Plus size={22} strokeWidth={2.5} />
-                  </span>
-                  <span>חדש</span>
-                </button>
-                <Link
-                  href="/catalog"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: קטלוג סוכנים"
-                  className={"mobile-tab-item" + (activeKey === "catalog" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "catalog", fromPath: pathname })}
-                >
-                  <Sparkles size={20} aria-hidden />
-                  <span>קטלוג</span>
-                </Link>
-                <Link
-                  href="/faults"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: תקלות"
-                  className={"mobile-tab-item" + (activeKey === "faults" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "faults", fromPath: pathname })}
-                >
-                  <ShieldAlert size={20} aria-hidden />
-                  <span>תקלות</span>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link
-                  href="/dashboard"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: סקירה כללית"
-                  className={"mobile-tab-item" + (activeKey === "dashboard" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "dashboard", fromPath: pathname })}
-                >
-                  <LayoutDashboard size={20} aria-hidden />
-                  <span>בית</span>
-                </Link>
-                <Link
-                  href="/repairs"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: תיקונים"
-                  className={"mobile-tab-item" + (activeKey === "repairs" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "repairs", fromPath: pathname })}
-                >
-                  <span className="mobile-tab-icon-wrap">
-                    <Wrench size={20} aria-hidden />
-                    {badgeCounts.repairs > 0 && (
-                      <span className="mobile-tab-badge is-blue" aria-hidden="true">
-                        {badgeCounts.repairs}
-                      </span>
-                    )}
-                  </span>
-                  <span>תיקונים</span>
-                </Link>
-                <button
-                  type="button"
-                  className="mobile-tab-fab"
-                  aria-label="פתיחת יצירה מהירה"
-                  onClick={() => setQuickOpen(true)}
-                >
-                  <span className="mobile-tab-fab-circle" aria-hidden>
-                    <Plus size={22} strokeWidth={2.5} />
-                  </span>
-                  <span>חדש</span>
-                </button>
-                <Link
-                  href="/orders"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: הזמנות"
-                  className={"mobile-tab-item" + (activeKey === "orders" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "orders", fromPath: pathname })}
-                >
-                  <span className="mobile-tab-icon-wrap">
-                    <PackagePlus size={20} aria-hidden />
-                    {badgeCounts.orders > 0 && (
-                      <span className="mobile-tab-badge" aria-hidden="true">
-                        {badgeCounts.orders}
-                      </span>
-                    )}
-                  </span>
-                  <span>הזמנות</span>
-                </Link>
-                <Link
-                  href="/quotes"
-                  prefetch={true}
-                  aria-label="ניווט תחתון: הצעות מחיר"
-                  className={"mobile-tab-item" + (activeKey === "quotes" ? " is-active" : "")}
-                  onClick={() => setNavTarget({ key: "quotes", fromPath: pathname })}
-                >
-                  <span className="mobile-tab-icon-wrap">
-                    <FileText size={20} aria-hidden />
-                    {(badgeCounts.quotes ?? 0) > 0 && (
-                      <span className="mobile-tab-badge is-blue" aria-hidden="true">
-                        {badgeCounts.quotes}
-                      </span>
-                    )}
-                  </span>
-                  <span>הצעות</span>
-                </Link>
-              </>
-            )}
+            {mobileTabs.leading.map(renderMobileTab)}
+
+            <button
+              type="button"
+              className="mobile-tab-fab"
+              aria-label="פתיחת יצירה מהירה"
+              onClick={() => setQuickOpen(true)}
+            >
+              <span className="mobile-tab-fab-circle" aria-hidden>
+                <Plus size={22} strokeWidth={2.5} />
+              </span>
+              <span>חדש</span>
+            </button>
+
+            {mobileTabs.trailing.map(renderMobileTab)}
+
+            <button
+              type="button"
+              className={"mobile-tab-item" + (isMoreActive || drawer ? " is-active" : "")}
+              aria-label="ניווט תחתון: עוד מודולים"
+              aria-expanded={drawer}
+              aria-haspopup="dialog"
+              onClick={() => setDrawer(true)}
+            >
+              <span className="mobile-tab-icon-wrap">
+                <Menu size={20} aria-hidden />
+              </span>
+              <span>עוד</span>
+            </button>
           </nav>
         )}
 

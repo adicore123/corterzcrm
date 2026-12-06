@@ -68,9 +68,9 @@ export function createCameraController(
 
   const computePresetTarget = (preset: CoastalCameraPreset) => {
     if (preset === "closeup") {
-      // Shallow depth-of-field close-up on the bike frame, tires & sand tracks
-      targetPosOffset.set(centerStage || isPortrait ? 0.0 : -0.36, -0.14, -1.35);
-      targetLookOffset.set(centerStage || isPortrait ? 0.0 : -0.34, -0.04, 0.35);
+      // Framed close-up showing tires, contact shadow, frame, fork & handlebar with breathing room
+      targetPosOffset.set(centerStage || isPortrait ? 0.0 : -0.28, -0.02, -1.05);
+      targetLookOffset.set(centerStage || isPortrait ? 0.0 : -0.26, 0.04, 0.25);
     } else if (preset === "sunset") {
       // Westward sun-and-sea angle within the ±18° safe cutout azimuth cone
       targetPosOffset.set(0.42, -0.05, -0.28);

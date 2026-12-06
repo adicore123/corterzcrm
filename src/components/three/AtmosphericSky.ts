@@ -32,34 +32,29 @@ void main() {
   float r = length(p);
   if (r > 1.0) discard;
 
-  // Distinct warm golden sun disc + rich amber aureole + subtle radial sunbeams
-  float core = smoothstep(0.125, 0.022, r);
-  float discEdge = smoothstep(0.185, 0.085, r);
-  float innerHalo = exp(-r * 5.2) * 0.94;
-  float outerCorona = exp(-r * 2.45) * 0.56 * smoothstep(1.0, 0.12, r);
+  // Soft, restrained Mediterranean sun disc & localized aureole (no harsh white-out glare)
+  float core = smoothstep(0.095, 0.02, r);
+  float discEdge = smoothstep(0.145, 0.068, r);
+  float innerHalo = exp(-r * 6.5) * 0.52;
+  float outerCorona = exp(-r * 3.4) * 0.22 * smoothstep(1.0, 0.16, r);
 
   float angle = atan(p.y, p.x);
-  float raysA = pow(max(0.0, 0.5 + 0.5 * cos(angle * 10.0 + uTime * 0.07)), 3.5);
-  float raysB = pow(max(0.0, 0.5 + 0.5 * sin(angle * 16.0 - uTime * 0.05 + 1.2)), 4.5);
-  float godRays = (raysA * 0.55 + raysB * 0.45) * exp(-r * 2.85) * smoothstep(0.05, 0.22, r) * 0.42;
+  float rays = pow(max(0.0, 0.5 + 0.5 * cos(angle * 10.0 + uTime * 0.05)), 4.0);
+  float softRays = rays * exp(-r * 3.8) * smoothstep(0.06, 0.22, r) * mix(0.08, 0.16, uGolden);
 
-  // Warm golden horizon glow bar
-  float horizonStreak = exp(-abs(p.y) * 12.5) * exp(-abs(p.x) * 1.95) * 0.40;
-
-  vec3 coreColor = vec3(1.0, 0.985, 0.90);
-  vec3 discColor = mix(vec3(1.0, 0.85, 0.44), vec3(1.0, 0.66, 0.24), uGolden);
-  vec3 haloColor = mix(vec3(1.0, 0.77, 0.36), vec3(0.98, 0.53, 0.18), uGolden);
-  vec3 coronaColor = mix(vec3(0.98, 0.69, 0.28), vec3(0.95, 0.43, 0.15), uGolden);
+  vec3 coreColor = vec3(1.0, 0.98, 0.92);
+  vec3 discColor = mix(vec3(1.0, 0.90, 0.62), vec3(1.0, 0.72, 0.36), uGolden);
+  vec3 haloColor = mix(vec3(1.0, 0.84, 0.54), vec3(0.98, 0.62, 0.28), uGolden);
 
   vec3 color = mix(haloColor, discColor, discEdge);
   color = mix(color, coreColor, core);
-  color += coronaColor * (outerCorona + godRays + horizonStreak);
+  color += haloColor * (outerCorona + softRays);
 
   float alpha = clamp(
-    core * 0.98 + discEdge * 0.88 + innerHalo * 0.75 + outerCorona * 0.60 + godRays + horizonStreak,
+    core * 0.92 + discEdge * 0.62 + innerHalo * 0.48 + outerCorona * 0.32 + softRays,
     0.0,
-    1.0
-  ) * smoothstep(1.0, 0.68, r);
+    0.94
+  ) * smoothstep(1.0, 0.62, r);
 
   gl_FragColor = vec4(color, alpha);
 }
@@ -71,19 +66,13 @@ function computeSunVec(elevDeg: number, azimDeg: number, target = new THREE.Vect
   return target.setFromSphericalCoords(1, phi, theta).normalize();
 }
 
-/**
- * Builds subtle horizon life elements (Section C):
- * 1. One small sailboat silhouette on the far horizon
- * 2. Two distant gulls gliding high over the sea
- * 3. A subtle tuft of Mediterranean beach grass at the far foreground frame edge
- */
 function createCoastalLifeElements(scene: THREE.Scene) {
   const lifeGroup = new THREE.Group();
   scene.add(lifeGroup);
 
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // 1. Small distant sailboat on the western horizon (x = -19, z = -66)
+  // 1. Small distant sailboat on the western horizon
   const sailboatGroup = new THREE.Group();
   sailboatGroup.position.set(-19.5, 0.02, -66.0);
   lifeGroup.add(sailboatGroup);
@@ -104,9 +93,9 @@ function createCoastalLifeElements(scene: THREE.Scene) {
     ),
   );
   const hullMat = new THREE.MeshBasicMaterial({
-    color: 0x3a5468,
+    color: 0x324b5e,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.6,
     side: THREE.DoubleSide,
   });
   const hullMesh = new THREE.Mesh(hullShape, hullMat);
@@ -116,11 +105,9 @@ function createCoastalLifeElements(scene: THREE.Scene) {
     "position",
     new THREE.Float32BufferAttribute(
       [
-        // Main sail
         -0.05, 0.04, 0.0,
         -0.05, 1.48, 0.0,
         0.62, 0.10, 0.0,
-        // Jib sail
         -0.11, 0.06, 0.0,
         -0.58, 0.08, 0.0,
         -0.11, 1.24, 0.0,
@@ -131,18 +118,18 @@ function createCoastalLifeElements(scene: THREE.Scene) {
   const sailMat = new THREE.MeshBasicMaterial({
     color: 0xf7f3ea,
     transparent: true,
-    opacity: 0.74,
+    opacity: 0.72,
     side: THREE.DoubleSide,
   });
   const sailMesh = new THREE.Mesh(sailGeo, sailMat);
   sailboatGroup.add(hullMesh, sailMesh);
   disposables.push(hullShape, hullMat, sailGeo, sailMat);
 
-  // 2. Two distant gulls far off over the sea
+  // 2. Two distant gulls gliding over the sea
   const gullMat = new THREE.MeshBasicMaterial({
     color: 0x4b6375,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.48,
     side: THREE.DoubleSide,
   });
   disposables.push(gullMat);
@@ -150,7 +137,6 @@ function createCoastalLifeElements(scene: THREE.Scene) {
   const createGull = () => {
     const g = new THREE.Group();
     const wingGeo = new THREE.BufferGeometry();
-    // Graceful arched V-chevron gull wing profile
     wingGeo.setAttribute(
       "position",
       new THREE.Float32BufferAttribute(
@@ -180,7 +166,7 @@ function createCoastalLifeElements(scene: THREE.Scene) {
   gull2.group.scale.setScalar(0.82);
   lifeGroup.add(gull1.group, gull2.group);
 
-  // 3. Subtle tuft of Mediterranean beach grass (Ammophila) at the left foreground dune edge
+  // 3. Subtle tuft of Mediterranean beach grass at the far foreground edge
   const grassGroup = new THREE.Group();
   grassGroup.position.set(-3.15, 0.25, 2.75);
   lifeGroup.add(grassGroup);
@@ -237,10 +223,6 @@ function createCoastalLifeElements(scene: THREE.Scene) {
   };
 }
 
-/**
- * Physically coherent Mediterranean sky with 1.6s smooth mood transitions,
- * visible Golden Sun Disc & Corona, and subtle horizon life details.
- */
 export function createAtmosphericSky(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
@@ -257,12 +239,12 @@ export function createAtmosphericSky(
   const goldCfg = SCENE_CONFIG.moods.golden;
 
   const sunDirection = computeSunVec(
-    THREE.MathUtils.lerp(5.8, 4.5, currentBlend),
+    THREE.MathUtils.lerp(dayCfg.sunElevationDeg, goldCfg.sunElevationDeg, currentBlend),
     THREE.MathUtils.lerp(dayCfg.sunAzimuthDeg, goldCfg.sunAzimuthDeg, currentBlend),
   );
 
-  // Visible Golden Sun Disc, Corona & Crepuscular Rays positioned in the sky along sunDirection
-  const sunGeo = new THREE.PlaneGeometry(58, 58, 1, 1);
+  // Restrained, soft golden sun disc & aureole positioned along sunDirection
+  const sunGeo = new THREE.PlaneGeometry(36, 36, 1, 1);
   const sunUniforms = {
     uTime: { value: 0 },
     uGolden: { value: currentBlend },
@@ -281,7 +263,7 @@ export function createAtmosphericSky(
 
   const skyUniforms = sky.material.uniforms;
   const applyBlendedSky = (blend: number) => {
-    const elev = THREE.MathUtils.lerp(5.8, 4.5, blend);
+    const elev = THREE.MathUtils.lerp(dayCfg.sunElevationDeg, goldCfg.sunElevationDeg, blend);
     const azim = THREE.MathUtils.lerp(dayCfg.sunAzimuthDeg, goldCfg.sunAzimuthDeg, blend);
     computeSunVec(elev, azim, sunDirection);
 
@@ -290,13 +272,9 @@ export function createAtmosphericSky(
     skyUniforms["mieCoefficient"].value = THREE.MathUtils.lerp(dayCfg.mieCoefficient, goldCfg.mieCoefficient, blend);
     skyUniforms["mieDirectionalG"].value = THREE.MathUtils.lerp(dayCfg.mieDirectionalG, goldCfg.mieDirectionalG, blend);
 
-    const skySunPos = sunDirection.clone();
-    skySunPos.y = THREE.MathUtils.lerp(0.34, 0.22, blend);
-    skySunPos.normalize();
-    skyUniforms["sunPosition"].value.copy(skySunPos);
-
+    skyUniforms["sunPosition"].value.copy(sunDirection);
     sunUniforms.uGolden.value = blend;
-    sunMesh.position.copy(sunDirection).multiplyScalar(195);
+    sunMesh.position.copy(sunDirection).multiplyScalar(210);
   };
   applyBlendedSky(currentBlend);
   sunMesh.lookAt(0, 1.4, 6.5);
@@ -311,13 +289,13 @@ export function createAtmosphericSky(
     const envScene = new THREE.Scene();
     const skyClone = new Sky();
     skyClone.scale.setScalar(100);
-    skyClone.material.uniforms["turbidity"].value = 2.4;
-    skyClone.material.uniforms["rayleigh"].value = 1.35;
-    skyClone.material.uniforms["mieCoefficient"].value = 0.0018;
-    skyClone.material.uniforms["mieDirectionalG"].value = 0.80;
+    skyClone.material.uniforms["turbidity"].value = 2.0;
+    skyClone.material.uniforms["rayleigh"].value = 1.25;
+    skyClone.material.uniforms["mieCoefficient"].value = 0.0012;
+    skyClone.material.uniforms["mieDirectionalG"].value = 0.76;
     skyClone.material.uniforms["sunPosition"].value.copy(sunDirection);
     envScene.add(skyClone);
-    envTarget = pmrem.fromScene(envScene, 0.03);
+    envTarget = pmrem.fromScene(envScene, 0.04);
     scene.environment = envTarget.texture;
     skyClone.geometry.dispose();
     skyClone.material.dispose();

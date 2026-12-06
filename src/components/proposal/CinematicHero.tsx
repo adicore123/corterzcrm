@@ -1,20 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { Camera, Compass, Eye, Pause, Play, ShieldCheck, Sparkles, Sun, Sunset } from "lucide-react";
+import {
+  Camera,
+  CheckCircle2,
+  Eye,
+  Pause,
+  Play,
+  Rotate3D,
+  ShieldCheck,
+  Sun,
+  Sunset,
+} from "lucide-react";
 import { Brand } from "@/components/brand";
 import { BeachScene } from "@/components/three/BeachScene";
 import { SceneFallback } from "@/components/three/SceneFallback";
 import type { GraphicsQualityProfile } from "@/components/three/AdaptiveQualityManager";
 import type { CoastalLightingMode } from "@/components/three/AtmosphericSky";
 import type { CoastalCameraPreset } from "@/components/three/CameraController";
+import { useProposalState } from "./ProposalStateContext";
 
 export interface CinematicHeroProps {
   customerDisplay: string;
   customerType: "private" | "store";
   modelName: string;
   deviceType?: string;
-  summary: string;
   formattedPayable: string;
   quantity: number;
   vatLabel: string;
@@ -25,17 +35,15 @@ export interface CinematicHeroProps {
 }
 
 /**
- * ProposalHeader + SECTION 01 — Full-Bleed Mediterranean 3D Hero Stage (V3).
- * - Strictly 1 WebGL context per page
- * - Instant LCP coastal poster that crossfades into the live 3D WebGL 2 scene
- * - Presets double as light moods ("שמש ים־תיכונית" = crisp midday, "זווית שמש וים" = golden hour sunset)
+ * ProposalHeader + SECTION 01 — Full-Bleed Mediterranean 3D Hero Stage.
+ * Keeps the beach stage wide, trims the opening card to model name, total price,
+ * up to 3 key specs, and ONE status-aware primary action.
  */
 export function CinematicHero({
   customerDisplay,
   customerType,
   modelName,
   deviceType,
-  summary,
   formattedPayable,
   quantity,
   vatLabel,
@@ -44,6 +52,7 @@ export function CinematicHero({
   productImageUrl,
   keyBadges,
 }: CinematicHeroProps) {
+  const { accepted } = useProposalState();
   const [motionPaused, setMotionPaused] = useState(false);
   const [qualityProfile, setQualityProfile] = useState<GraphicsQualityProfile>("BALANCED");
   const [cameraPreset, setCameraPreset] = useState<CoastalCameraPreset>("wide");
@@ -54,14 +63,19 @@ export function CinematicHero({
     if (mood) setLightingMode(mood);
   };
 
+  const heroSpecs = keyBadges.slice(0, 3);
+  const isVerified3D = productMode === "3d" && Boolean(model3dUrl);
+
   return (
     <>
       <header className="proposal-header">
         <Brand />
         <span className="proposal-header-customer">
-          {customerType === "store" ? `הצעה מסחרית עבור ${customerDisplay}` : `הצעה אישית עבור ${customerDisplay}`}
+          {customerType === "store"
+            ? `הצעה מסחרית עבור ${customerDisplay}`
+            : `הצעה אישית עבור ${customerDisplay}`}
         </span>
-        <nav className="proposal-header-actions" aria-label="ניווט בהצעת המחיר">
+        <nav className="proposal-header-actions" aria-label="פעולות בראש הצעת המחיר">
           <button
             type="button"
             className="proposal-motion-toggle"
@@ -72,133 +86,165 @@ export function CinematicHero({
             {motionPaused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
             <span>{motionPaused ? "הפעלת תנועה" : "השהיית תנועה"}</span>
           </button>
-          <a href="#proposal-highlights" className="proposal-header-link">נתוני הדגם</a>
-          <a href="#offer" className="proposal-header-cta">להצעה ולאישור <span aria-hidden>↙</span></a>
+
+          {accepted ? (
+            <div className="proposal-header-approved-group">
+              <span className="proposal-status-chip is-approved">
+                <CheckCircle2 size={14} aria-hidden />
+                <span>ההצעה אושרה</span>
+              </span>
+              <a href="#proposal-next-steps" className="proposal-header-cta is-approved">
+                מה קורה עכשיו
+              </a>
+            </div>
+          ) : (
+            <a href="#chapter-quote" className="proposal-header-cta">
+              לפרטי ההצעה ולאישור <span aria-hidden>↙</span>
+            </a>
+          )}
         </nav>
       </header>
 
       <section className="proposal-cinematic-hero" aria-labelledby="proposal-title">
         <div className="proposal-hero-canvas-layer" data-quality-profile={qualityProfile}>
-          {/* Instant LCP Poster below the lazy-loaded WebGL 2 canvas (zero layout shift) */}
+          {/* Instant LCP hero image shown immediately while WebGL beach scene initializes */}
           <SceneFallback productName={modelName} imageUrl={productImageUrl} />
-          {/* Render the Hero WebGL 2 canvas when in photo mode so the page never exceeds 1 WebGL context */}
-          {productMode === "photo" && (
-            <BeachScene
-              productName={modelName}
-              productMode={productMode}
-              model3dUrl={model3dUrl}
-              productImageUrl={productImageUrl}
-              motionPaused={motionPaused}
-              cameraPreset={cameraPreset}
-              lightingMode={lightingMode}
-              interactiveDrag
-              onQualityChange={setQualityProfile}
-            />
-          )}
+          <BeachScene
+            productName={modelName}
+            productMode={isVerified3D ? "3d" : "photo"}
+            model3dUrl={isVerified3D ? model3dUrl : undefined}
+            productImageUrl={productImageUrl}
+            motionPaused={motionPaused}
+            cameraPreset={cameraPreset}
+            lightingMode={lightingMode}
+            interactiveDrag
+            onQualityChange={setQualityProfile}
+          />
           <div className="proposal-hero-scrim" aria-hidden />
         </div>
 
         <div className="proposal-hero-inner">
-          {/* Desktop RTL Right Side: Sleek Floating Glassmorphic Personal Proposal Card */}
+          {/* Focused Opening Card: Model Name, Total Price, up to 3 Key Specs, ONE Primary Action */}
           <div className="proposal-hero-content">
             <div className="proposal-hero-eyebrow-row">
-              <span className="proposal-kicker">01 · CORTEZ MEDITERRANEAN LAUNCH EDITION</span>
+              <span className="proposal-kicker">
+                {customerType === "store" ? `הצעה עבור ${customerDisplay}` : `הצעה אישית עבור ${customerDisplay}`}
+              </span>
               {deviceType && <span className="proposal-device-pill">{deviceType}</span>}
             </div>
 
-            <p className="proposal-personal-greeting">
-              {customerType === "store"
-                ? `שלום ${customerDisplay}, הכנו עבורכם הצעת מחיר מסחרית מותאמת אישית`
-                : `שלום ${customerDisplay}, ההצעה האישית שלך מוכנה`}
-            </p>
+            <h1 id="proposal-title">
+              <bdi dir="ltr">{modelName}</bdi>
+            </h1>
 
-            <h1 id="proposal-title" dir="ltr">{modelName}</h1>
-            <p className="proposal-hero-summary">{summary}</p>
+            <div className="proposal-hero-price-block">
+              <span>מחיר כולל</span>
+              <strong dir="ltr">{formattedPayable}</strong>
+              <small>
+                {quantity} {quantity === 1 ? "יחידה" : "יחידות"} · {vatLabel}
+              </small>
+            </div>
 
-            {keyBadges.length > 0 && (
+            {heroSpecs.length > 0 && (
               <dl className="proposal-hero-QuickSpecs" aria-label="נתוני מפתח">
-                {keyBadges.map((badge) => (
+                {heroSpecs.map((badge) => (
                   <div key={badge.label}>
                     <dt>{badge.label}</dt>
-                    <dd><bdi dir="ltr">{badge.value}</bdi></dd>
+                    <dd>
+                      <bdi dir="ltr">{badge.value}</bdi>
+                    </dd>
                   </div>
                 ))}
               </dl>
             )}
 
             <div className="proposal-hero-commercial-bar">
-              <div className="proposal-hero-price-block">
-                <span>סך ההצעה לתשלום</span>
-                <strong dir="ltr">{formattedPayable}</strong>
-                <small>
-                  {quantity} {quantity === 1 ? "יחידה" : "יחידות"} · {vatLabel}
-                </small>
-              </div>
-              <div className="proposal-hero-cta-group">
-                <a href="#proposal-accept" className="proposal-primary-cta">
+              {accepted ? (
+                <div className="proposal-hero-approved-box" role="status">
+                  <span className="proposal-status-chip is-approved">
+                    <CheckCircle2 size={16} aria-hidden />
+                    <span>ההצעה אושרה</span>
+                  </span>
+                  <a href="#proposal-next-steps" className="proposal-primary-cta is-approved">
+                    מה קורה עכשיו
+                  </a>
+                </div>
+              ) : (
+                <a href="#chapter-quote" className="proposal-primary-cta">
                   <ShieldCheck size={18} aria-hidden />
-                  <span>לסקירה ואישור ההצעה</span>
+                  <span>לפרטי ההצעה ולאישור</span>
                 </a>
-                <a href="#proposal-highlights" className="proposal-secondary-cta">
-                  <Compass size={17} aria-hidden />
-                  <span>למפרט ולסיפור הדגם</span>
-                </a>
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Desktop RTL Left Side: Single Unified Interactive Camera & Light Mood Controls */}
-          {productMode === "photo" && (
-            <div className="proposal-hero-stage-window">
-              <div className="proposal-stage-controls-dock" role="group" aria-label="שליטה בזווית המצלמה ובתאורת החוף">
-                <div className="proposal-stage-location-pill">
-                  <Sparkles size={14} aria-hidden />
-                  <span>במת חוף חיה · גררו לסיבוב זווית המבט</span>
-                </div>
-
-                <div className="proposal-stage-pills">
-                  <button
-                    type="button"
-                    className="proposal-stage-pill"
-                    aria-pressed={cameraPreset === "wide" && lightingMode === "daylight"}
-                    onClick={() => handlePresetSelect("wide", "daylight")}
-                  >
-                    <Eye size={14} aria-hidden />
-                    <span>מבט חוף רחב</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="proposal-stage-pill"
-                    aria-pressed={cameraPreset === "closeup"}
-                    onClick={() => handlePresetSelect("closeup")}
-                  >
+          {/* Wide Beach Stage Controls — Explicit 3D vs Beach Camera Labels */}
+          <div className="proposal-hero-stage-window">
+            <div
+              className="proposal-stage-controls-dock"
+              role="group"
+              aria-label={isVerified3D ? "בקרת תצוגת הדגם וסביבת החוף" : "בקרת מצלמת החוף והתאורה"}
+            >
+              <div className="proposal-stage-location-pill">
+                {isVerified3D ? (
+                  <>
+                    <Rotate3D size={14} aria-hidden />
+                    <span>סיבוב הדגם · גרירה על הבמה</span>
+                  </>
+                ) : (
+                  <>
                     <Camera size={14} aria-hidden />
-                    <span>תקריב כלי על החול</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="proposal-stage-pill"
-                    aria-pressed={cameraPreset === "sunset" && lightingMode === "golden"}
-                    onClick={() => handlePresetSelect("sunset", "golden")}
-                  >
+                    <span>מצלמת החוף · גרירה להזזת המבט</span>
+                  </>
+                )}
+              </div>
+
+              <div className="proposal-stage-pills">
+                <button
+                  type="button"
+                  className="proposal-stage-pill"
+                  aria-pressed={cameraPreset === "wide" && lightingMode === "daylight"}
+                  onClick={() => handlePresetSelect("wide", "daylight")}
+                >
+                  <Eye size={14} aria-hidden />
+                  <span>מבט רחב</span>
+                </button>
+                <button
+                  type="button"
+                  className="proposal-stage-pill"
+                  aria-pressed={cameraPreset === "closeup"}
+                  onClick={() => handlePresetSelect("closeup")}
+                >
+                  <Camera size={14} aria-hidden />
+                  <span>תקריב</span>
+                </button>
+                <button
+                  type="button"
+                  className="proposal-stage-pill"
+                  aria-pressed={cameraPreset === "sunset" && lightingMode === "golden"}
+                  onClick={() => handlePresetSelect("sunset", "golden")}
+                >
+                  <Sunset size={14} aria-hidden />
+                  <span>שקיעה</span>
+                </button>
+                <button
+                  type="button"
+                  className="proposal-stage-pill is-lighting"
+                  aria-pressed={lightingMode === "golden"}
+                  onClick={() =>
+                    setLightingMode((prev) => (prev === "daylight" ? "golden" : "daylight"))
+                  }
+                >
+                  {lightingMode === "golden" ? (
                     <Sunset size={14} aria-hidden />
-                    <span>זווית שמש וים</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="proposal-stage-pill is-lighting"
-                    aria-pressed={lightingMode === "daylight"}
-                    onClick={() =>
-                      setLightingMode((prev) => (prev === "daylight" ? "golden" : "daylight"))
-                    }
-                  >
+                  ) : (
                     <Sun size={14} aria-hidden />
-                    <span>שמש ים־תיכונית</span>
-                  </button>
-                </div>
+                  )}
+                  <span>{lightingMode === "golden" ? "אור שקיעה" : "אור יום"}</span>
+                </button>
               </div>
             </div>
-          )}
+          </div>
         </div>
       </section>
     </>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
-  ArrowRight, Bike, CircleCheck, ClipboardList, Download, ExternalLink, Eye, FileText,
+  Bike, CircleCheck, ClipboardList, Download, ExternalLink, Eye, FileText,
   Images, MessageCircle, PackagePlus, Pencil, Plus, ShieldAlert, SlidersHorizontal, Sparkles, TriangleAlert, Unlock, Wrench,
 } from "lucide-react";
 import { catalogModels } from "@/lib/json-db/queries";
@@ -18,6 +18,7 @@ import { RecordTable } from "@/components/record-table";
 import { Button } from "@/components/ui/button";
 import { Status } from "@/components/ui/status";
 import { DeleteButton } from "./delete-button";
+import { BackToListLink } from "./back-to-list-link";
 import { FaultCommonList, FaultGuideDetailTabs, QuickUnlockModalButton } from "./fault-quick-add";
 import { PhotoGallery } from "./photos";
 import { PrintButton, QuickStatus } from "./quick-status";
@@ -107,7 +108,7 @@ export async function RecordDetail({ module, record, admin, userRole, saved }: {
     : detailWhatsappMessage;
 
   return <div className="page-stack">
-    <Link className="back-link" href={"/" + module}><ArrowRight size={16} aria-hidden />{labels[module]}</Link>
+    <BackToListLink module={module} label={labels[module]} />
     <div className="page-title title-with-action">
       <div>
         <h1>{title}</h1>

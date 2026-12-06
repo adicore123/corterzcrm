@@ -54,6 +54,7 @@ export function BeachScene({
   const [webglFailed, setWebglFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const motionPausedRef = useRef(motionPaused);
+  const lightingModeRef = useRef<CoastalLightingMode>(lightingMode);
 
   const controlsRef = useRef<{
     setCameraPreset?: (preset: CoastalCameraPreset) => void;
@@ -71,6 +72,7 @@ export function BeachScene({
   }, [cameraPreset]);
 
   useEffect(() => {
+    lightingModeRef.current = lightingMode;
     controlsRef.current.setLightingMode?.(lightingMode);
   }, [lightingMode]);
 
@@ -183,7 +185,8 @@ export function BeachScene({
       cameraCtrl.tick(dtSec, elapsedSec, animated);
       skyHandle.tick(simSeconds, dtSec, cameraCtrl.camera.position, animated);
 
-      // Keep sun direction synchronized during 1.6s mood transitions
+      // Keep sun direction synchronized during smooth mood transitions
+      sunHandle.syncSunDirection(skyHandle.sunDirection, lightingModeRef.current);
       oceanHandle.uniforms.uSunDir.value.copy(skyHandle.sunDirection);
       sandHandle.uniforms.uSunDir.value.copy(skyHandle.sunDirection);
       shorelineHandle.uniforms.uSunDir.value.copy(skyHandle.sunDirection);
@@ -242,11 +245,12 @@ export function BeachScene({
       },
     };
 
-    // Render initial frame immediately
+    // Render initial frame immediately, but crossfade over the instant opening hero photo
+    // only once the product texture/model is ready (with a 1800ms safety reveal).
     renderSingleFrame(performance.now());
-    queueMicrotask(() => {
+    const safetyReadyTimer = window.setTimeout(() => {
       if (!disposed) setReady(true);
-    });
+    }, 1800);
     scheduleLoop();
 
     let isDragging = false;
@@ -338,6 +342,7 @@ export function BeachScene({
 
     return () => {
       disposed = true;
+      window.clearTimeout(safetyReadyTimer);
       controlsRef.current = {};
       if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();

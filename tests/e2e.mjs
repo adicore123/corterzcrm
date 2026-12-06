@@ -113,11 +113,25 @@ try {
   await visible(heading(admin, "סקירה כללית"));
   await admin.evaluate(() => document.fonts.ready);
   assert.deepEqual(await admin.locator(".metric-copy strong").allTextContents(), ["0", "0", "0", "0"]);
+  assert.deepEqual(await admin.locator(".app-shell > .sidebar .side-nav a").evaluateAll((items) => items.map((item) => new URL(item.href).pathname)),
+    ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/standards", "/faults", "/catalog", "/models"]);
+  assert.equal(await admin.locator('.app-shell > .sidebar a[href="/settings"]').count(), 1);
+  await admin.locator('.app-shell > .sidebar .side-nav a[href="/repairs"]').focus();
+  await admin.keyboard.press("Enter");
+  await admin.waitForURL("**/repairs");
+  await admin.goto("/dashboard");
   if (process.env.CORTEZ_QA_SCREENSHOTS) await admin.screenshot({ path: join(process.env.CORTEZ_QA_SCREENSHOTS, "cortez-desktop.png") });
   await button(admin, "כיווץ סרגל ניווט").click();
   assert.equal(await admin.locator(".app-shell.is-collapsed").count(), 1);
+  if (process.env.CORTEZ_QA_SCREENSHOTS) { await admin.waitForTimeout(250); await admin.screenshot({ path: join(process.env.CORTEZ_QA_SCREENSHOTS, "cortez-sidebar-collapsed.png") }); }
+  await admin.reload();
+  await visible(admin.locator(".app-shell.is-collapsed"));
   await button(admin, "הרחבת סרגל ניווט").click();
   assert.equal(await admin.locator(".app-shell.is-collapsed").count(), 0);
+  await admin.setViewportSize({ width: 1024, height: 768 });
+  await noOverflow(admin);
+  await visible(admin.locator('.app-shell > .sidebar .side-footer a[href="/settings"]'));
+  await admin.setViewportSize({ width: 1487, height: 1058 });
   // Verify PWA install prompt banner, logo, and manifest
   await visible(admin.locator(".pwa-install-banner"));
   await button(admin, "התקנה כאפליקציה").click();
@@ -138,8 +152,30 @@ try {
   await noOverflow(page);
   if (process.env.CORTEZ_QA_SCREENSHOTS) await page.screenshot({ path: join(process.env.CORTEZ_QA_SCREENSHOTS, "cortez-mobile.png") });
   await button(page, "פתיחת תפריט").click();
-  await visible(page.getByRole("dialog", { name: "תפריט ניווט" }));
+  const mobileMenu = page.getByRole("dialog", { name: "תפריט ניווט" });
+  await visible(mobileMenu);
+  if (process.env.CORTEZ_QA_SCREENSHOTS) { await page.waitForTimeout(250); await page.screenshot({ path: join(process.env.CORTEZ_QA_SCREENSHOTS, "cortez-sidebar-mobile-open.png") }); }
+  assert.equal(await mobileMenu.locator(".side-nav a").count(), 9);
+  await visible(mobileMenu.getByRole("link", { name: "תקלות ופתיחות הגבלה" }));
   await button(page, "סגירת תפריט").click();
+  await page.setViewportSize({ width: 320, height: 600 });
+  await button(page, "פתיחת תפריט").click();
+  await visible(page.getByRole("dialog", { name: "תפריט ניווט" }));
+  assert.equal(await page.getByRole("dialog", { name: "תפריט ניווט" }).locator(".side-nav").evaluate((element) => element.scrollHeight > element.clientHeight), true);
+  const drawerSettings = mobileMenu.getByRole("link", { name: "הגדרות" });
+  await visible(drawerSettings);
+  await page.waitForFunction(() => {
+    const settings = document.querySelector('[role="dialog"] a[href="/settings"]');
+    if (!settings) return false;
+    const rect = settings.getBoundingClientRect();
+    const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return rect.top >= 0 && rect.bottom <= window.innerHeight && settings.contains(center);
+  });
+  await noOverflow(page);
+  await page.keyboard.press("Escape");
+  await mobileMenu.waitFor({ state: "hidden" });
+  await visible(button(page, "פתיחת תפריט").and(page.locator(":focus")));
+  await page.setViewportSize({ width: 390, height: 844 });
   await link(page, "תיק מכון תקנים").click();
   await visible(heading(page, "תיק מכון תקנים חדש"));
   await field(page, "מספר תיק").fill("TEST-100");
@@ -475,7 +511,8 @@ try {
     ["הגדרות", "**/settings", "הגדרות"],
     ["קטלוג סוכנים", "**/catalog", "הכלי הבא שלכם. מכל זווית."],
   ]) {
-    await admin.locator(".sidebar .side-nav").getByRole("link", { name: navLabel }).click();
+    const navArea = navLabel === "הגדרות" ? admin.locator(".app-shell > .sidebar .side-footer") : admin.locator(".app-shell > .sidebar .side-nav");
+    await navArea.getByRole("link", { name: navLabel }).click();
     await admin.waitForURL(urlGlob);
     await visible(heading(admin, title));
     assert.equal(await admin.getByText("טעינת הדף נכשלה").count(), 0);
@@ -709,6 +746,9 @@ try {
   await button(worker, "הרשמה וכניסה למערכת").click();
   await worker.waitForURL("**/dashboard");
   await visible(worker.getByText("ממשק סוכן · קטלוג והצעות מחיר"));
+  assert.deepEqual(await worker.locator(".app-shell > .sidebar .side-nav a").evaluateAll((items) => items.map((item) => new URL(item.href).pathname)),
+    ["/dashboard", "/quotes", "/orders", "/catalog", "/faults", "/customers", "/repairs", "/models", "/standards"]);
+  await visible(worker.locator(".app-shell > .sidebar .side-create", { hasText: "הצעת מחיר חדשה" }));
   await worker.goto("/quotes");
   await visible(heading(worker, "הצעות מחיר"));
   await button(worker, "הצעה חדשה").click();
@@ -730,17 +770,26 @@ try {
   await visible(button(page, "אישור ההצעה"));
   await visible(page.getByText("צילומי מוצר", { exact: true }));
   assert.equal(await page.getByRole("button", { name: /תלת־ממד/ }).count(), 0, "Unverified product media must not be called 3D");
-  await visible(page.locator(".proposal-mobile-action"));
+  assert.equal(await page.getByText(/סיבוב הדגם/).count(), 0, "Photo-only model must not display 'סיבוב הדגם'");
+  await visible(page.locator(".proposal-mobile-chapters"));
+  await visible(page.locator(".proposal-mobile-action", { hasText: "לפרטי ההצעה ולאישור" }));
   if (process.env.CORTEZ_MOBILE_QUOTE_SCREENSHOT) await page.screenshot({ path: process.env.CORTEZ_MOBILE_QUOTE_SCREENSHOT, fullPage: false });
   await noOverflow(page);
   await worker.goto("/proposal/" + createdQuote.shareToken);
   await visible(button(worker, "אישור ההצעה"));
+  await visible(worker.locator(".proposal-chapter-rail"));
+  await visible(worker.locator(".proposal-header-cta", { hasText: "לפרטי ההצעה ולאישור" }));
   if (process.env.CORTEZ_QUOTE_SCREENSHOT) {
     await visible(worker.locator(".proposal-visual img").first());
     await worker.screenshot({ path: process.env.CORTEZ_QUOTE_SCREENSHOT, fullPage: false });
   }
   await button(worker, "אישור ההצעה").click();
   await visible(worker.getByText("ההצעה אושרה. תודה! ניצור איתכם קשר להמשך."));
+  await visible(worker.locator(".proposal-header-cta", { hasText: "מה קורה עכשיו" }));
+  await visible(worker.locator(".proposal-hero-approved-box", { hasText: "ההצעה אושרה" }));
+  await worker.reload();
+  await visible(worker.locator(".proposal-header-cta", { hasText: "מה קורה עכשיו" }));
+  assert.equal(await worker.getByText("לפרטי ההצעה ולאישור").count(), 0, "Approved quote must not invite approval again");
   assert.equal((await readDb("quotes")).find((item) => item.id === createdQuote.id)?.status, "accepted");
   // Agent cannot create or edit repairs/standards/customers via API or UI
   await api(employee.request, "POST", "/api/records/customers", { name: "חסום", store: "", phone: "0501112233", customerType: "private" }, 403);

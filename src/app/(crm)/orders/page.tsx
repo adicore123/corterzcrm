@@ -3,7 +3,7 @@ import { authorizedUser } from "@/lib/auth/page";
 import { getCoastalAsset } from "@/lib/catalog/coastal-assets";
 import { catalogModels } from "@/lib/json-db/queries";
 import { readCollection } from "@/lib/json-db/store";
-import { DEFAULT_MORAN_WHATSAPP_DISPLAY } from "@/lib/orders/schema";
+import { DEFAULT_MORAN_WHATSAPP_DISPLAY, orderStatuses, type OrderStatus } from "@/lib/orders/schema";
 import { listOrderCustomers, listOrdersForUser } from "@/lib/orders/service";
 import { toCanonicalCustomerDigits } from "@/lib/phone";
 import { listQuotesForUser } from "@/lib/quotes/service";
@@ -29,6 +29,10 @@ export default async function OrdersPage({
   const quoteId = typeof query.quoteId === "string" ? query.quoteId : undefined;
   const customerParam = typeof query.customer === "string" ? query.customer : undefined;
   const searchParam = typeof query.q === "string" ? query.q : undefined;
+  const statusParam =
+    typeof query.status === "string" && (orderStatuses as readonly string[]).includes(query.status)
+      ? (query.status as OrderStatus)
+      : "all";
 
   const needCustomersSsr = Boolean(openNew || quoteId || customerParam);
 
@@ -110,6 +114,7 @@ export default async function OrdersPage({
       initialPrefill={prefill}
       initialCustomerId={customerOptions.find((c) => c.id === customerParam)?.id}
       initialSearch={searchParam}
+      initialStatus={statusParam}
       customersPreloaded={needCustomersSsr}
     />
   );

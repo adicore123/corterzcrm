@@ -23,6 +23,11 @@ export default async function QuotesPage({
   ]);
   const customerIdParam = typeof query.customer === "string" ? query.customer : undefined;
   const openNewParam = query.new === "1";
+  const statusParam =
+    query.status === "sent" || query.status === "accepted" || query.status === "cancelled"
+      ? query.status
+      : "all";
+  const searchParam = typeof query.q === "string" ? query.q : "";
   const prefillCustomer = customerIdParam
     ? customers.find((c) => c.id === customerIdParam)
     : undefined;
@@ -58,6 +63,8 @@ export default async function QuotesPage({
           : undefined
       }
       initialOpenNew={openNewParam || Boolean(prefillCustomer)}
+      initialStatus={statusParam}
+      initialSearch={searchParam}
       quotes={quotes}
     />
   );

@@ -1,8 +1,10 @@
 "use client";
 
 import { startTransition, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   Bike,
   Check,
   MapPin,
@@ -109,6 +111,7 @@ export function OrdersWorkspace({
   initialPrefill,
   initialCustomerId,
   initialSearch,
+  initialStatus = "all",
   customersPreloaded = true,
 }: {
   models: OrderCatalogModelOption[];
@@ -121,6 +124,7 @@ export function OrdersWorkspace({
   initialPrefill?: OrderQuotePrefill;
   initialCustomerId?: string;
   initialSearch?: string;
+  initialStatus?: "all" | OrderStatus;
   customersPreloaded?: boolean;
 }) {
   const router = useRouter();
@@ -195,9 +199,34 @@ export function OrdersWorkspace({
   const [formError, setFormError] = useState("");
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
-  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>(initialStatus);
   const [search, setSearch] = useState(initialSearch ?? "");
   const [busyOrderId, setBusyOrderId] = useState("");
+
+  // Sync active order filters to the URL so navigating to an order detail and back preserves exact filters
+  const filterQueryString = useMemo(() => {
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    const trimmed = search.trim();
+    if (trimmed) params.set("q", trimmed);
+    const qs = params.toString();
+    return qs ? `?${qs}` : "";
+  }, [statusFilter, search]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = new URL(window.location.href);
+    const params = new URLSearchParams(current.search);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    else params.delete("status");
+    const trimmed = search.trim();
+    if (trimmed) params.set("q", trimmed);
+    else params.delete("q");
+    const nextSearch = params.toString() ? `?${params.toString()}` : "";
+    if (nextSearch !== current.search) {
+      window.history.replaceState(null, "", `${current.pathname}${nextSearch}`);
+    }
+  }, [statusFilter, search]);
   const [listError, setListError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -1135,8 +1164,25 @@ export function OrdersWorkspace({
 
       {/* ORDERS LIST & STATUS TRACKING */}
       <section className="card detail-card" aria-label="רשימת הזמנות">
-        <div className="orders-toolbar">
-          <div className="order-status-tabs" role="tablist" aria-label="סינון הזמנות לפי סטטוס">
+        <div className="section-heading flex-wrap gap-3">
+          <h2>הזמנות ({filteredOrders.length})</h2>
+          {(statusFilter !== "all" || search.trim() !== "") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setStatusFilter("all");
+                setSearch("");
+              }}
+            >
+              ניקוי סינון
+            </Button>
+          )}
+        </div>
+
+        <div className="filters-shell">
+          <div className="order-status-tabs status-pills-bar" role="tablist" aria-label="סינון הזמנות לפי סטטוס">
             <button
               type="button"
               role="tab"
@@ -1173,6 +1219,16 @@ export function OrdersWorkspace({
               }
               aria-label="חיפוש הזמנות"
             />
+            {search && (
+              <button
+                type="button"
+                className="inline-clear-btn"
+                aria-label="ניקוי חיפוש הזמנות"
+                onClick={() => setSearch("")}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -1186,13 +1242,16 @@ export function OrdersWorkspace({
           <div className="orders-list">
             {filteredOrders.map((order) => {
               const waHref = buildMoranOrderWhatsappUrl(order, moranPhone, pickupAddress);
+              const detailHref = filterQueryString
+                ? `/orders/${order.id}?returnTo=${encodeURIComponent(`/orders${filterQueryString}`)}`
+                : `/orders/${order.id}`;
               return (
                 <article key={order.id} className="order-card-row">
                   <div className="order-card-top">
                     <div className="order-card-badges">
-                      <strong className="record-number" dir="ltr">
+                      <Link href={detailHref} className="record-number" dir="ltr">
                         {order.number}
-                      </strong>
+                      </Link>
                       <Status value={order.status} />
                       {order.priority === "urgent" && (
                         <span className="status status-amber">
@@ -1294,6 +1353,12 @@ export function OrdersWorkspace({
                   )}
 
                   <div className="order-card-actions">
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={detailHref}>
+                        פרטי הזמנה <ArrowLeft size={14} aria-hidden />
+                      </Link>
+                    </Button>
+
                     <a
                       href={waHref}
                       target="_blank"

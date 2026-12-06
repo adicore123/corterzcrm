@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { CheckCircle2, PhoneCall, ShieldCheck, Truck } from "lucide-react";
+import { useProposalState } from "@/components/proposal/ProposalStateContext";
 
-export function AcceptQuote({ token, accepted }: { token: string; accepted: boolean }) {
-  const [done, setDone] = useState(accepted);
+export function AcceptQuote({ token, accepted: initialAccepted }: { token: string; accepted: boolean }) {
+  const { accepted, setAccepted } = useProposalState();
+  const done = accepted || initialAccepted;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -15,7 +17,7 @@ export function AcceptQuote({ token, accepted }: { token: string; accepted: bool
       const response = await fetch(`/api/quotes/${token}/accept`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "לא ניתן לאשר את ההצעה");
-      setDone(true);
+      setAccepted(true);
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
@@ -26,12 +28,13 @@ export function AcceptQuote({ token, accepted }: { token: string; accepted: bool
   return (
     <div className="proposal-accept">
       {done ? (
-        <div className="proposal-accept-success">
+        <div id="proposal-next-steps" className="proposal-accept-success">
           <div className="proposal-accept-banner">
             <CheckCircle2 size={22} aria-hidden />
             <p role="status">ההצעה אושרה. תודה! ניצור איתכם קשר להמשך.</p>
           </div>
-          <ol className="proposal-next-steps" aria-label="השלבים הבאים לאחר אישור ההצעה">
+          <h3 className="proposal-next-steps-heading">מה קורה עכשיו</h3>
+          <ol className="proposal-next-steps" aria-label="מה קורה עכשיו לאחר אישור ההצעה">
             <li>
               <ShieldCheck size={16} aria-hidden />
               <div>
@@ -60,7 +63,11 @@ export function AcceptQuote({ token, accepted }: { token: string; accepted: bool
           {busy ? "מאשר…" : "אישור ההצעה"}
         </button>
       )}
-      {error && <p role="alert" className="proposal-accept-error">{error}</p>}
+      {error && (
+        <p role="alert" className="proposal-accept-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

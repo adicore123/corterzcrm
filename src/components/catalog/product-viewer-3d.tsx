@@ -51,7 +51,8 @@ export function ProductViewer3D(props: ViewerProps) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, .01, 1000);
     camera.position.set(3, 1.4, 3);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, coastal ? 1.5 : 1.8)); renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, coastal ? 1.5 : 1.8));
+    renderer.toneMapping = coastal ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.setAttribute("aria-label", `מודל תלת־ממד של ${name}`); renderer.domElement.setAttribute("role", "img");
     element.appendChild(renderer.domElement);
@@ -70,9 +71,11 @@ export function ProductViewer3D(props: ViewerProps) {
     } catch {
       environmentMap?.dispose(); pmrem?.dispose(); environmentMap = null; pmrem = null;
     }
-    const ambient = new THREE.HemisphereLight(0xffffff, 0x667080, 2);
-    const keyLight = new THREE.DirectionalLight(0xffffff, 3); keyLight.castShadow = true; keyLight.shadow.mapSize.set(1024, 1024);
-    const rimLight = new THREE.DirectionalLight(0xbccfe4, 2); scene.add(ambient, keyLight, rimLight);
+    const ambient = new THREE.HemisphereLight(0xffffff, coastal ? 0xe8d5b5 : 0x667080, coastal ? 2.15 : 2);
+    const keyLight = new THREE.DirectionalLight(0xfff7ea, coastal ? 2.4 : 3); keyLight.castShadow = true; keyLight.shadow.mapSize.set(1024, 1024);
+    const rimLight = new THREE.DirectionalLight(0xbccfe4, coastal ? 1.45 : 2);
+    const frontFillLight = new THREE.DirectionalLight(0xfff4e4, coastal ? 1.45 : 0.6);
+    scene.add(ambient, keyLight, rimLight, frontFillLight);
     let radius = 1, size = new THREE.Vector3(1, 1, 1), object: THREE.Group | undefined;
     let coastalScene: ReturnType<typeof addCoastalProductScene> | undefined;
     let inView = true;
@@ -243,7 +246,9 @@ export function ProductViewer3D(props: ViewerProps) {
       const dimensions = latest.current.studio?.dimensions;
       const scaleMatches = !!latest.current.studio?.scaleVerified && isScaleAccurate(size.toArray() as Vec3, dimensions);
       setScaleValid(scaleMatches);
-      keyLight.position.set(radius * 2, radius * 4, radius * 3); rimLight.position.set(-radius * 3, radius * 2, -radius * 2);
+      keyLight.position.set(radius * 2, radius * 4, radius * 3);
+      rimLight.position.set(-radius * 3, radius * 2, -radius * 2);
+      frontFillLight.position.set(radius * 2.4, radius * 1.4, radius * 3.6);
       Object.assign(keyLight.shadow.camera, { left: -radius * 3, right: radius * 3, top: radius * 3, bottom: -radius * 3, near: radius * .1, far: radius * 15 }); keyLight.shadow.camera.updateProjectionMatrix();
       floor = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.6, radius * 1.65, radius * .04, 64), new THREE.MeshStandardMaterial({ color: latest.current.coastal ? 0xe9ded0 : 0xf5f6f7, roughness: .75, metalness: .15 }));
       floor.position.y = -size.y / 2 - radius * .025; floor.receiveShadow = true; scene.add(floor);

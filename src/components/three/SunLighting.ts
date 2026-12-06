@@ -1,68 +1,78 @@
 import * as THREE from "three";
 import type { CoastalLightingMode } from "./AtmosphericSky";
+import { SCENE_CONFIG } from "./scene.config";
 
 export interface SunLightingHandle {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   fillLight: THREE.DirectionalLight;
+  rimLight: THREE.DirectionalLight;
   syncSunDirection: (sunDirection: THREE.Vector3, mode: CoastalLightingMode) => void;
   dispose: () => void;
 }
 
 /**
- * Physically coherent sun & environmental fill lighting aligned with the AtmosphericSky sun vector.
+ * Balanced Mediterranean sun + front-quarter fill lighting.
+ * Softens harsh glare and lifts shadows on dark tires, frame tubes, and fork.
  */
 export function createSunLighting(
   scene: THREE.Scene,
   sunDirection: THREE.Vector3,
 ): SunLightingHandle {
-  const sunLight = new THREE.DirectionalLight(0xfff3dc, 3.05);
+  const day = SCENE_CONFIG.moods.daylight;
+
+  const sunLight = new THREE.DirectionalLight(day.sunLightColor, day.sunLightIntensity);
   sunLight.position.copy(sunDirection).multiplyScalar(28);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.02;
   Object.assign(sunLight.shadow.camera, {
-    left: -6,
-    right: 6,
-    top: 6,
-    bottom: -6,
+    left: -5.5,
+    right: 5.5,
+    top: 5.5,
+    bottom: -5.5,
     near: 1,
-    far: 60,
+    far: 55,
   });
   sunLight.shadow.camera.updateProjectionMatrix();
 
-  // Sky-to-warm-sand hemisphere fill
-  const hemiLight = new THREE.HemisphereLight(0xbbe2f5, 0xe8d5b5, 1.48);
+  // Bright sky-to-warm-sand hemisphere fill
+  const hemiLight = new THREE.HemisphereLight(day.skyFillColor, day.sandBounceColor, day.hemiIntensity);
 
-  // Soft sea-breeze rim/fill light from the water side
-  const fillLight = new THREE.DirectionalLight(0x9bd7e8, 0.88);
-  fillLight.position.set(-sunDirection.x * 14, 7, 14);
+  // Dedicated front-quarter studio-grade fill from the beach/camera side to illuminate tires, frame & fork
+  const fillLight = new THREE.DirectionalLight(0xfff5e6, 1.48);
+  fillLight.position.set(5.5, 4.8, 9.2);
 
-  scene.add(sunLight, hemiLight, fillLight);
+  // Subtle cool sea rim light to separate dark frame edges from the horizon
+  const rimLight = new THREE.DirectionalLight(0x98d8ec, 0.72);
+  rimLight.position.set(-7.5, 4.2, -9.5);
+
+  scene.add(sunLight, hemiLight, fillLight, rimLight);
 
   return {
     sunLight,
     hemiLight,
     fillLight,
+    rimLight,
     syncSunDirection(nextSunDir: THREE.Vector3, mode: CoastalLightingMode) {
       sunLight.position.copy(nextSunDir).multiplyScalar(28);
-      if (mode === "golden") {
-        sunLight.color.setHex(0xffd79e);
-        sunLight.intensity = 3.25;
-        hemiLight.color.setHex(0xffdfba);
-        hemiLight.groundColor.setHex(0xdcb88e);
-      } else {
-        sunLight.color.setHex(0xfff3dc);
-        sunLight.intensity = 3.05;
-        hemiLight.color.setHex(0xbbe2f5);
-        hemiLight.groundColor.setHex(0xe8d5b5);
-      }
+      const cfg = SCENE_CONFIG.moods[mode];
+      sunLight.color.set(cfg.sunLightColor);
+      sunLight.intensity = cfg.sunLightIntensity;
+      hemiLight.color.set(cfg.skyFillColor);
+      hemiLight.groundColor.set(cfg.sandBounceColor);
+      hemiLight.intensity = cfg.hemiIntensity;
+      fillLight.color.setHex(mode === "golden" ? 0xffe8c8 : 0xfff5e6);
+      fillLight.intensity = mode === "golden" ? 1.42 : 1.48;
+      rimLight.color.setHex(mode === "golden" ? 0xffcfa0 : 0x98d8ec);
     },
     dispose() {
-      scene.remove(sunLight, hemiLight, fillLight);
+      scene.remove(sunLight, hemiLight, fillLight, rimLight);
       sunLight.dispose();
       hemiLight.dispose();
       fillLight.dispose();
+      rimLight.dispose();
     },
   };
 }

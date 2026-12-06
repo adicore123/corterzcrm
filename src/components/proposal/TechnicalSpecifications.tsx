@@ -6,7 +6,11 @@ import {
 } from "@/components/catalog/catalog-utils";
 
 function isLtrTechnicalValue(val: string): boolean {
-  return /^[0-9a-zA-Z×x./\s\-+VAhW"״'%(),≈]+$/i.test(val.trim());
+  const trimmed = val.trim();
+  if (/^[0-9a-zA-Z×xX*./\s\-+VAhW"״'%(),≈]+$/i.test(trimmed)) return true;
+  if (/\d+\s*[×xX*]\s*\d+/.test(trimmed)) return true;
+  if (/^\d+(\.\d+)?\s*(V|Ah|Wh|W|km|cm|mm|kg|inch|")/i.test(trimmed)) return true;
+  return false;
 }
 
 /** Custom thin-line SVG Check icon for boolean "יש" specs */
@@ -132,13 +136,13 @@ export function TechnicalSpecifications({ model }: { model: CatalogModel }) {
           {model.dimensions && (
             <div>
               <dt>מידות הכלי</dt>
-              <dd><bdi dir="auto">{model.dimensions}</bdi></dd>
+              <dd>{renderSpecValue(model.dimensions)}</dd>
             </div>
           )}
           {model.foldedDimensions && (
             <div>
               <dt>מידות במצב מקופל</dt>
-              <dd><bdi dir="auto">{model.foldedDimensions}</bdi></dd>
+              <dd>{renderSpecValue(model.foldedDimensions)}</dd>
             </div>
           )}
         </dl>

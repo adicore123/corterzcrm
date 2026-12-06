@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useMemo, useRef, useState, type FormEvent } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -72,12 +72,16 @@ export function QuoteWorkspace({
   customers: initialCustomers = [],
   initialCustomer,
   initialOpenNew = false,
+  initialStatus = "all",
+  initialSearch = "",
   quotes,
 }: {
   models: ModelOption[];
   customers?: QuoteCustomerOption[];
   initialCustomer?: QuoteCustomerOption;
   initialOpenNew?: boolean;
+  initialStatus?: "all" | "sent" | "accepted" | "cancelled";
+  initialSearch?: string;
   quotes: PublicQuote[];
 }) {
   const router = useRouter();
@@ -104,8 +108,23 @@ export function QuoteWorkspace({
   const [created, setCreated] = useState<PublicQuote | null>(null);
   const [addedQuotes, setAddedQuotes] = useState<PublicQuote[]>([]);
   const [cancelledIds, setCancelledIds] = useState<Set<string>>(() => new Set());
-  const [statusFilter, setStatusFilter] = useState<"all" | "sent" | "accepted" | "cancelled">("all");
-  const [listQuery, setListQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "sent" | "accepted" | "cancelled">(initialStatus);
+  const [listQuery, setListQuery] = useState(initialSearch);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = new URL(window.location.href);
+    const params = new URLSearchParams(current.search);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    else params.delete("status");
+    const trimmed = listQuery.trim();
+    if (trimmed) params.set("q", trimmed);
+    else params.delete("q");
+    const nextSearch = params.toString() ? `?${params.toString()}` : "";
+    if (nextSearch !== current.search) {
+      window.history.replaceState(null, "", `${current.pathname}${nextSearch}`);
+    }
+  }, [statusFilter, listQuery]);
 
   // Inline "+ לקוח חדש" modal state inside Quotes
   const [newCustOpen, setNewCustOpen] = useState(false);
@@ -927,6 +946,22 @@ export function QuoteWorkspace({
       <section className="card detail-card">
         <div className="section-heading flex-wrap gap-3">
           <h2>הצעות שנוצרו ({filteredQuotes.length})</h2>
+          {(statusFilter !== "all" || listQuery.trim() !== "") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setStatusFilter("all");
+                setListQuery("");
+              }}
+            >
+              ניקוי סינון
+            </Button>
+          )}
+        </div>
+
+        <div className="filters-shell">
           <div className="status-pills-bar" role="group" aria-label="סינון סטטוס הצעות מחיר">
             {(
               [
@@ -949,30 +984,30 @@ export function QuoteWorkspace({
               </button>
             ))}
           </div>
-        </div>
 
-        {liveQuotes.length > 0 && (
-          <div className="search-field">
-            <Search size={16} aria-hidden />
-            <input
-              type="search"
-              value={listQuery}
-              onChange={(e) => setListQuery(e.target.value)}
-              placeholder="חיפוש הצעה לפי שם לקוח, חנות, טלפון או דגם…"
-              aria-label="חיפוש ברשימת הצעות המחיר"
-            />
-            {listQuery && (
-              <button
-                type="button"
-                className="inline-clear-btn"
-                onClick={() => setListQuery("")}
-                aria-label="ניקוי חיפוש הצעות"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-        )}
+          {liveQuotes.length > 0 && (
+            <div className="search-field">
+              <Search size={16} aria-hidden />
+              <input
+                type="search"
+                value={listQuery}
+                onChange={(e) => setListQuery(e.target.value)}
+                placeholder="חיפוש הצעה לפי שם לקוח, חנות, טלפון או דגם…"
+                aria-label="חיפוש ברשימת הצעות המחיר"
+              />
+              {listQuery && (
+                <button
+                  type="button"
+                  className="inline-clear-btn"
+                  onClick={() => setListQuery("")}
+                  aria-label="ניקוי חיפוש הצעות"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {error && !open && (
           <p role="alert" className="error-message">
@@ -1020,7 +1055,7 @@ export function QuoteWorkspace({
                         <small className="muted">{formatDate(quote.createdAt)}</small>
                       </div>
                       <h3>
-                        {quote.modelName} ·{" "}
+                        <bdi dir="ltr">{quote.modelName}</bdi> ·{" "}
                         <span className="quote-qty-pill">
                           {quote.quantity} {quote.quantity === 1 ? "יחידה" : "יחידות"}
                         </span>

@@ -2,16 +2,10 @@ import { shorelineCommonGlsl } from "./shoreline.glsl";
 import { foamGlsl } from "./foam.glsl";
 
 /**
- * Physically Based Mediterranean Sand Terrain Shaders (V3 — Pale Warm Sand & Fat-Tire Trail Edition).
- * Features:
- * - Linear RGB uniforms from scene.config.ts:
- *   * Dry sand: #E9D5AE (roughness 0.92), crest #F1E1C2
- *   * Wet sand: #B79B6E (roughness 0.28, sky-reflective), waterline film #9A7E54
- * - Gentle dunes sloping to the water + stochastic domain-warped wind ripples (zero tiling)
- * - Fat-tire tracks (~7.8 cm wide herringbone tread) leading across the sand right into the bike's tires
- * - Tires sunk 1.6 cm into the sand with a displaced sand rim
- * - Tide line of small shells, pebbles, and subtle seaweed strands along the high-water mark
- * - Faint quartz glints at low sun
+ * Calibrated Mediterranean Sand Terrain Shaders:
+ * - Warm sunlit beige dry sand with fine mineral texture and gentle wind ripples
+ * - Darker wet sand with restrained sheen (no mirror washout)
+ * - Accurate, tight contact shadows directly beneath rear & front tires (wide + close-up)
  */
 export const sandVertexShader = /* glsl */ `
 uniform vec2 uProductXZ;
@@ -23,40 +17,37 @@ varying float vTireDepression;
 
 ${shorelineCommonGlsl}
 
-// Evaluates fat-tire track groove (-sink) and displaced rim (+rim) leading up to the bike's wheels
 float computeTireTrackRelief(vec2 xz, out float trackMaskOut) {
   vec2 rel = xz - uProductXZ;
-  float halfWheelbase = uProductSpan * 0.32;
+  float halfWheelbase = uProductSpan * 0.31;
 
-  // 1) Tire contact sink (1.6 cm) & displaced sand rim (0.7 cm) directly under rear & front tires
-  float dRear = length(vec2((rel.x + halfWheelbase) * 1.45, rel.y * 3.4));
-  float dFront = length(vec2((rel.x - halfWheelbase) * 1.45, rel.y * 3.4));
-  float wheelSink = (exp(-dRear * dRear * 9.5) + exp(-dFront * dFront * 9.5)) * 0.017;
-  float wheelRim = (exp(-pow(dRear - 0.33, 2.0) * 32.0) + exp(-pow(dFront - 0.33, 2.0) * 32.0)) * 0.0075;
+  // Tire contact sink (1.4 cm) & gentle displaced sand rim directly beneath rear & front tires
+  float dRear = length(vec2((rel.x + halfWheelbase) * 1.6, rel.y * 3.8));
+  float dFront = length(vec2((rel.x - halfWheelbase) * 1.6, rel.y * 3.8));
+  float wheelSink = (exp(-dRear * dRear * 10.5) + exp(-dFront * dFront * 10.5)) * 0.014;
+  float wheelRim = (exp(-pow(dRear - 0.32, 2.0) * 34.0) + exp(-pow(dFront - 0.32, 2.0) * 34.0)) * 0.006;
 
-  // 2) Rolling fat-tire trail (~7.8 cm wide) leading from the left beach up to the front wheel
+  // Subtle rolling tire trail leading from the beach edge to the bike
   float trailProgress = clamp((uProductXZ.x + halfWheelbase - xz.x) / 6.5, 0.0, 1.0);
-  float inTrailX = smoothstep(uProductXZ.x + halfWheelbase + 0.12, uProductXZ.x + halfWheelbase - 0.15, xz.x)
+  float inTrailX = smoothstep(uProductXZ.x + halfWheelbase + 0.10, uProductXZ.x + halfWheelbase - 0.14, xz.x)
     * (1.0 - smoothstep(4.8, 7.2, uProductXZ.x - xz.x));
 
-  // Slight natural steering arc in the incoming tire tracks
   float curveY1 = uProductXZ.y - 0.04 * sin(trailProgress * 3.14159) + 0.12 * trailProgress * trailProgress;
   float curveY2 = curveY1 + 0.055 * sin(trailProgress * 4.2);
 
   float dist1 = abs(xz.y - curveY1);
   float dist2 = abs(xz.y - curveY2);
 
-  // 7.8 cm track width => half-width ~0.042m
-  float groove1 = exp(-pow(dist1 / 0.048, 2.0)) * inTrailX;
-  float groove2 = exp(-pow(dist2 / 0.046, 2.0)) * inTrailX * 0.85;
-  float rim1 = exp(-pow((dist1 - 0.068) / 0.028, 2.0)) * inTrailX;
-  float rim2 = exp(-pow((dist2 - 0.066) / 0.028, 2.0)) * inTrailX * 0.85;
+  float groove1 = exp(-pow(dist1 / 0.046, 2.0)) * inTrailX;
+  float groove2 = exp(-pow(dist2 / 0.044, 2.0)) * inTrailX * 0.82;
+  float rim1 = exp(-pow((dist1 - 0.066) / 0.028, 2.0)) * inTrailX;
+  float rim2 = exp(-pow((dist2 - 0.064) / 0.028, 2.0)) * inTrailX * 0.82;
 
   float trailGroove = max(groove1, groove2);
   float trailRim = max(rim1, rim2);
 
-  trackMaskOut = clamp(trailGroove + (wheelSink / 0.017), 0.0, 1.0);
-  return -wheelSink + wheelRim - trailGroove * 0.012 + trailRim * 0.0045;
+  trackMaskOut = clamp(trailGroove + (wheelSink / 0.014), 0.0, 1.0);
+  return -wheelSink + wheelRim - trailGroove * 0.010 + trailRim * 0.004;
 }
 
 float sandSurfaceHeight(vec2 xz, out float trackMask) {
@@ -71,7 +62,6 @@ void main() {
   float dummy = 0.0;
   float h = sandSurfaceHeight(xz, trackMask);
 
-  // Finite-difference terrain normal including tire depression & rim
   float eps = 0.045;
   float hx = sandSurfaceHeight(xz + vec2(eps, 0.0), dummy);
   float hz = sandSurfaceHeight(xz + vec2(0.0, eps), dummy);
@@ -92,7 +82,6 @@ uniform vec3 uCameraPos;
 uniform vec2 uProductXZ;
 uniform float uProductSpan;
 
-// Linear RGB uniforms from scene.config.ts
 uniform vec3 uDrySandColor;
 uniform vec3 uDryCrestColor;
 uniform vec3 uWetSandColor;
@@ -113,15 +102,14 @@ vec3 sampleSandSky(vec3 dir, vec3 sunDir) {
   vec3 sky = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.25, elev));
   sky = mix(sky, uSkyZenith, smoothstep(0.22, 0.78, elev));
   float sunCos = max(dot(dir, sunDir), 0.0);
-  sky += vec3(1.30, 0.94, 0.58) * pow(sunCos, 22.0) * 0.52;
-  sky += vec3(1.75, 1.32, 0.85) * pow(sunCos, 140.0) * 1.15;
+  sky += vec3(0.92, 0.72, 0.46) * pow(sunCos, 24.0) * 0.22;
+  sky += vec3(1.15, 0.90, 0.62) * pow(sunCos, 160.0) * 0.45;
   return sky;
 }
 
-// Re-evaluates fat-tire herringbone tread pattern in the fragment shader for crisp normal & AO detail
 float computeTireTreadPattern(vec2 xz) {
   vec2 rel = xz - uProductXZ;
-  float halfWheelbase = uProductSpan * 0.32;
+  float halfWheelbase = uProductSpan * 0.31;
   float inTrailX = smoothstep(uProductXZ.x + halfWheelbase + 0.10, uProductXZ.x + halfWheelbase - 0.12, xz.x)
     * (1.0 - smoothstep(4.8, 7.2, uProductXZ.x - xz.x));
   if (inTrailX <= 0.001) return 0.0;
@@ -132,10 +120,9 @@ float computeTireTreadPattern(vec2 xz) {
 
   float dy1 = xz.y - curveY1;
   float dy2 = xz.y - curveY2;
-  float g1 = exp(-pow(abs(dy1) / 0.042, 2.4));
-  float g2 = exp(-pow(abs(dy2) / 0.040, 2.4)) * 0.85;
+  float g1 = exp(-pow(abs(dy1) / 0.040, 2.4));
+  float g2 = exp(-pow(abs(dy2) / 0.038, 2.4)) * 0.82;
 
-  // Blocky V-shaped herringbone fat-tire knob blocks (~3.5 cm spacing)
   float lug1 = smoothstep(-0.2, 0.45, sin(xz.x * 86.0 + abs(dy1) * 52.0));
   float lug2 = smoothstep(-0.2, 0.45, sin(xz.x * 86.0 + abs(dy2) * 52.0 + 1.4));
   return clamp(max(g1 * lug1, g2 * lug2) * inTrailX, 0.0, 1.0);
@@ -146,40 +133,36 @@ void main() {
   float shoreDist = signedShoreDistance(xz);
   float wetReach = swashWetnessReach(xz.x, uTime);
 
-  // Stochastic macro domain warp breaks any procedural repetition
   vec2 macroWarp = vec2(
     fbmFoam(xz * 0.38, 2) - 0.5,
     fbmFoam(xz * 0.41 + 11.7, 2) - 0.5
-  ) * 0.45;
+  ) * 0.42;
 
-  // Wet/dry boundary synced to 7.6s swash cycle
-  float edgeNoise = (fbmFoam((xz + macroWarp) * 1.4, 2) - 0.5) * 0.26;
-  float wetness = 1.0 - smoothstep(wetReach - 0.48, wetReach + 0.58, shoreDist + edgeNoise);
+  float edgeNoise = (fbmFoam((xz + macroWarp) * 1.4, 2) - 0.5) * 0.24;
+  float wetness = 1.0 - smoothstep(wetReach - 0.45, wetReach + 0.54, shoreDist + edgeNoise);
   wetness = clamp(wetness, 0.0, 1.0);
-  float waterFilm = smoothstep(0.34, 0.92, wetness);
+  float waterFilm = smoothstep(0.36, 0.92, wetness);
 
-  // Wind-formed sand ripples (broken with macro warp so they never tile)
-  vec2 warpedXZ = xz + macroWarp * 0.55;
-  float ripplePhase = warpedXZ.x * 4.4 + warpedXZ.y * 14.8 + sin(warpedXZ.x * 1.7 + warpedXZ.y * 0.9) * 2.1;
+  // Subtle wind-formed sand ripples
+  vec2 warpedXZ = xz + macroWarp * 0.52;
+  float ripplePhase = warpedXZ.x * 4.2 + warpedXZ.y * 14.2 + sin(warpedXZ.x * 1.6 + warpedXZ.y * 0.85) * 2.0;
   float windRipple = sin(ripplePhase) * 0.5 + 0.5;
-  float windRippleDx = cos(ripplePhase) * 4.4;
-  float windRippleDz = cos(ripplePhase) * 14.8;
+  float windRippleDx = cos(ripplePhase) * 4.2;
+  float windRippleDz = cos(ripplePhase) * 14.2;
 
-  // Multi-scale stochastic mineral grain
+  // Fine mineral sand grain
   mat2 rotStoc = mat2(0.819, -0.573, 0.573, 0.819);
-  float grainFine = valueNoise(xz * 46.0) * 0.6 + valueNoise((rotStoc * xz) * 74.0) * 0.4;
-  float grainMicro = valueNoise(xz * 124.0);
+  float grainFine = valueNoise(xz * 48.0) * 0.6 + valueNoise((rotStoc * xz) * 78.0) * 0.4;
+  float grainMicro = valueNoise(xz * 130.0);
   float grainMed = fbmFoam((xz + macroWarp) * 5.8, uQuality >= 1.0 ? 3 : 2);
 
-  // Fat-tire herringbone tread pattern in the sand
   float treadBlocks = computeTireTreadPattern(xz);
 
-  // Wet sand smooths out wind ripples; tire tracks press down wind ripples
-  float rippleFactor = (1.0 - wetness * 0.84) * (1.0 - clamp(vTireDepression, 0.0, 1.0) * 0.75);
+  float rippleFactor = (1.0 - wetness * 0.82) * (1.0 - clamp(vTireDepression, 0.0, 1.0) * 0.72);
   vec3 N = normalize(vTerrainNormal + vec3(
-    ((grainFine - 0.5) * 0.085 + (grainMicro - 0.5) * 0.04 - windRippleDx * 0.0042) * rippleFactor + (treadBlocks - 0.5) * 0.08 * vTireDepression,
+    ((grainFine - 0.5) * 0.068 + (grainMicro - 0.5) * 0.035 - windRippleDx * 0.0036) * rippleFactor + (treadBlocks - 0.5) * 0.07 * vTireDepression,
     0.0,
-    ((grainMed - 0.5) * 0.055 - windRippleDz * 0.0045) * rippleFactor
+    ((grainMed - 0.5) * 0.045 - windRippleDz * 0.0038) * rippleFactor
   ));
 
   vec3 L = normalize(uSunDir);
@@ -187,75 +170,88 @@ void main() {
   float dist = length(viewVec);
   vec3 V = viewVec / max(dist, 0.001);
 
-  // Fine pale warm Mediterranean sand (#E9D5AE dry, #B79B6E wet)
+  // Warm Mediterranean beige dry sand (#EBD7B2) transitioning cleanly to darker wet sand (#B6976A)
   vec3 dryAlbedo = mix(uDrySandColor, uDryCrestColor, windRipple * 0.42)
-    * (0.93 + 0.12 * grainMed + 0.04 * grainFine);
+    * (0.95 + 0.08 * grainMed + 0.04 * grainFine);
   vec3 wetAlbedo = mix(uWetSandColor, uWetSaturatedColor, waterFilm)
-    * (0.94 + 0.10 * grainMed);
+    * (0.95 + 0.08 * grainMed);
   vec3 albedo = mix(dryAlbedo, wetAlbedo, wetness);
 
-  // Compressed sand inside the fat-tire tracks is slightly darker due to grain compaction & tread shadow
-  float trackCompaction = clamp(vTireDepression * 0.11 + treadBlocks * 0.09, 0.0, 0.18);
+  // Subtle darkening in compacted tire tracks
+  float trackCompaction = clamp(vTireDepression * 0.08 + treadBlocks * 0.07, 0.0, 0.14);
   albedo *= (1.0 - trackCompaction);
 
-  // Tide line detail along the high-water swash boundary: small cream shells, pebbles & dark seaweed wisps
+  // Subtle shells & pebbles along the tide line
   float tideBand = exp(-pow((shoreDist - (wetReach + 0.18)) / 0.34, 2.0));
   float shellCell = hash21(floor(xz * 36.0));
-  float shellMask = smoothstep(0.945, 0.992, shellCell) * tideBand;
-  float pebbleMask = smoothstep(0.935, 0.985, hash21(floor(xz * 24.0 + 7.1))) * tideBand;
-  float seaweedNoise = fbmFoam(vec2(xz.x * 2.4, xz.y * 9.5), 3);
-  float seaweedStrand = smoothstep(0.76, 0.88, seaweedNoise) * exp(-pow((shoreDist - (wetReach + 0.08)) / 0.14, 2.0)) * 0.35;
+  float shellMask = smoothstep(0.95, 0.993, shellCell) * tideBand;
+  float pebbleMask = smoothstep(0.945, 0.988, hash21(floor(xz * 24.0 + 7.1))) * tideBand;
+  albedo = mix(albedo, vec3(0.92, 0.89, 0.82), shellMask * 0.72);
+  albedo = mix(albedo, vec3(0.42, 0.38, 0.33), pebbleMask * 0.46);
 
-  albedo = mix(albedo, vec3(0.92, 0.89, 0.82), shellMask * 0.78);
-  albedo = mix(albedo, vec3(0.38, 0.35, 0.31), pebbleMask * 0.55);
-  albedo = mix(albedo, vec3(0.18, 0.21, 0.14), seaweedStrand);
+  // Warm, bright Mediterranean coastal illumination (never dark or muddy in shadow)
+  float wrappedNdotL = clamp((dot(N, L) + 0.32) / 1.32, 0.0, 1.0);
+  vec3 sunRadiance = vec3(1.06, 0.97, 0.84);
+  vec3 skyAmbient = vec3(0.46, 0.49, 0.51);
+  vec3 diffuse = albedo * (sunRadiance * wrappedNdotL * 0.82 + skyAmbient * 0.62);
 
-  // Diffuse lighting (warm direct sun + sky fill)
-  float NdotL = max(dot(N, L), 0.0);
-  vec3 sunRadiance = vec3(1.20, 1.04, 0.88);
-  vec3 skyFill = vec3(0.24, 0.32, 0.40);
-  vec3 diffuse = albedo * (sunRadiance * NdotL * 0.88 + skyFill * 0.46);
-
-  // Wet sand sky & sun reflection (roughness 0.92 dry -> 0.28 wet)
-  float NdotV = max(dot(N, V), 0.02);
-  float wetFresnel = (0.02 + 0.98 * pow(1.0 - NdotV, 5.0)) * smoothstep(0.12, 0.85, wetness);
+  // Restrained wet-sand sheen (wet sand catches sky softly without mirror glare)
+  float NdotV = max(dot(N, V), 0.04);
+  float wetFresnel = (0.02 + 0.98 * pow(1.0 - NdotV, 5.0)) * smoothstep(0.18, 0.88, wetness);
   vec3 R = reflect(-V, N);
-  R.y = abs(R.y) * 0.85 + 0.035;
+  R.y = abs(R.y) * 0.85 + 0.04;
   vec3 wetSkyRefl = sampleSandSky(normalize(R), L);
 
   vec3 H = normalize(L + V);
-  float specPower = mix(12.0, 280.0, waterFilm);
-  float spec = pow(max(dot(N, H), 0.0), specPower) * mix(0.025, 1.35, wetness);
+  float specPower = mix(18.0, 140.0, waterFilm);
+  float spec = pow(max(dot(N, H), 0.0), specPower) * mix(0.015, 0.36, wetness);
 
-  // Faint quartz glints at low sun on dry sand
+  // Delicate quartz glints on sunlit dry sand
   float sparkA = uQuality >= 1.0
-    ? smoothstep(0.964, 0.997, hash21(floor(xz * 94.0))) * (1.0 - wetness * 0.88) * NdotL * 0.42
+    ? smoothstep(0.970, 0.997, hash21(floor(xz * 96.0))) * (1.0 - wetness * 0.90) * wrappedNdotL * 0.24
     : 0.0;
   float sparkB = uQuality >= 1.8
-    ? smoothstep(0.976, 0.999, hash21(floor(xz * 172.0 + 19.3))) * (1.0 - wetness) * NdotL * 0.58
+    ? smoothstep(0.980, 0.999, hash21(floor(xz * 176.0 + 19.3))) * (1.0 - wetness) * wrappedNdotL * 0.30
     : 0.0;
 
-  vec3 color = mix(diffuse, wetSkyRefl, wetFresnel * 0.62)
-    + vec3(1.28, 1.02, 0.74) * (spec + sparkA + sparkB);
+  vec3 color = mix(diffuse, wetSkyRefl, wetFresnel * 0.26)
+    + vec3(1.14, 0.96, 0.74) * (spec + sparkA + sparkB);
 
-  // Residual dissolving swash foam lace on freshly wetted sand
-  float residualZone = exp(-pow((shoreDist - wetReach * 0.50) / 0.34, 2.0)) * wetness * 0.52;
-  float residualFoam = organicFoamWeb(xz * 1.35, uTime * 0.32, residualZone, 3);
-  color = mix(color, vec3(0.94, 0.94, 0.92), residualFoam * 0.68);
+  // Delicate dissolving foam lace left on freshly wetted sand
+  float residualZone = exp(-pow((shoreDist - wetReach * 0.48) / 0.30, 2.0)) * wetness * 0.44;
+  float residualFoam = organicFoamWeb(xz * 1.45, uTime * 0.30, residualZone, 3);
+  color = mix(color, vec3(0.95, 0.95, 0.93), residualFoam * 0.56);
 
-  // Ground Contact Shadow & Dual-Wheel AO under the bike (slightly blue-tinted shadow from sky fill)
+  // Accurate Contact Shadow directly beneath rear & front tires + soft grounded penumbra
+  // Holds up crisply in both wide beach view and close-up inspection
   vec2 rel = xz - uProductXZ;
-  float halfWheelbase = uProductSpan * 0.32;
-  float wheelRear = exp(-pow((rel.x + halfWheelbase) / 0.42, 2.0) - pow(rel.y / 0.21, 2.0));
-  float wheelFront = exp(-pow((rel.x - halfWheelbase) / 0.42, 2.0) - pow(rel.y / 0.21, 2.0));
-  float chassisAO = exp(-pow(rel.x / (uProductSpan * 0.50), 2.0) - pow(rel.y / 0.34, 2.0));
-  float contactShadow = clamp(wheelRear * 0.68 + wheelFront * 0.68 + chassisAO * 0.28, 0.0, 0.76);
-  vec3 coolShadowTint = mix(vec3(1.0), vec3(0.18, 0.24, 0.32), contactShadow);
-  color *= coolShadowTint;
+  float halfWheelbase = uProductSpan * 0.31;
 
-  // Exponential aerial perspective matched to sky horizon
-  float haze = 1.0 - exp(-max(0.0, dist - 22.0) * 0.018);
-  color = mix(color, sampleSandSky(normalize(vec3(V.x, 0.02, V.z)), L), clamp(haze, 0.0, 0.88));
+  // Tight dark contact patches right where rubber meets sand
+  float tireCoreRear = exp(-pow((rel.x + halfWheelbase) / 0.22, 2.0) - pow(rel.y / 0.075, 2.0));
+  float tireCoreFront = exp(-pow((rel.x - halfWheelbase) / 0.22, 2.0) - pow(rel.y / 0.075, 2.0));
+
+  // Soft outer penumbra around each wheel
+  float tireSoftRear = exp(-pow((rel.x + halfWheelbase) / 0.36, 2.0) - pow(rel.y / 0.145, 2.0));
+  float tireSoftFront = exp(-pow((rel.x - halfWheelbase) / 0.36, 2.0) - pow(rel.y / 0.145, 2.0));
+
+  // Subtle elongated frame shadow connecting the two wheelbases
+  float chassisAO = exp(-pow(rel.x / (uProductSpan * 0.42), 2.0) - pow(rel.y / 0.19, 2.0));
+
+  float contactShadow = clamp(
+    (tireCoreRear + tireCoreFront) * 0.56 +
+    (tireSoftRear + tireSoftFront) * 0.22 +
+    chassisAO * 0.15,
+    0.0,
+    0.72
+  );
+  // Natural warm-neutral sand shadow (avoid harsh dark blue-black smear)
+  vec3 shadowTint = mix(vec3(1.0), vec3(0.32, 0.30, 0.29), contactShadow);
+  color *= shadowTint;
+
+  // Subtle aerial perspective far down the shoreline
+  float haze = 1.0 - exp(-max(0.0, dist - 42.0) * 0.011);
+  color = mix(color, sampleSandSky(normalize(vec3(V.x, 0.025, V.z)), L), clamp(haze, 0.0, 0.42));
 
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
