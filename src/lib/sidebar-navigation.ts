@@ -9,6 +9,7 @@ export const sidebarLabels = {
   customers: "לקוחות",
   orders: "הזמנות",
   quotes: "הצעות מחיר",
+  inventory: "ניהול מלאי",
   standards: "מכון תקנים",
   faults: "תקלות ופתיחות",
   catalog: "קטלוג",
@@ -22,13 +23,13 @@ export type NavGroup = {
 };
 
 const staffGroups: ReadonlyArray<NavGroup> = [
-  { groupLabel: "אזור העבודה", items: ["dashboard", "repairs", "customers", "orders", "quotes"] },
+  { groupLabel: "אזור העבודה", items: ["dashboard", "repairs", "customers", "orders", "quotes", "inventory"] },
   { groupLabel: "ידע וקטלוג", items: ["standards", "faults", "catalog", "models"] },
 ];
 
 const agentGroups: ReadonlyArray<NavGroup> = [
   { groupLabel: "אזור העבודה", items: ["dashboard", "quotes", "orders", "catalog"] },
-  { groupLabel: "ידע ושירות", items: ["faults", "customers", "repairs", "models", "standards"] },
+  { groupLabel: "ידע ושירות", items: ["faults", "inventory", "customers", "repairs", "models", "standards"] },
 ];
 
 export function navigationGroupsForRole(role: Role): ReadonlyArray<NavGroup> {

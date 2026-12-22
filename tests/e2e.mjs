@@ -114,7 +114,7 @@ try {
   await admin.evaluate(() => document.fonts.ready);
   assert.deepEqual(await admin.locator(".metric-copy strong").allTextContents(), ["0", "0", "0", "0"]);
   assert.deepEqual(await admin.locator(".app-shell > .sidebar .side-nav a").evaluateAll((items) => items.map((item) => new URL(item.href).pathname)),
-    ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/standards", "/faults", "/catalog", "/models"]);
+    ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/inventory", "/standards", "/faults", "/catalog", "/models"]);
   assert.equal(await admin.locator('.app-shell > .sidebar a[href="/settings"]').count(), 1);
   await admin.locator('.app-shell > .sidebar .side-nav a[href="/repairs"]').focus();
   await admin.keyboard.press("Enter");
@@ -155,7 +155,7 @@ try {
   const mobileMenu = page.getByRole("dialog", { name: "תפריט ניווט" });
   await visible(mobileMenu);
   if (process.env.CORTEZ_QA_SCREENSHOTS) { await page.waitForTimeout(250); await page.screenshot({ path: join(process.env.CORTEZ_QA_SCREENSHOTS, "cortez-sidebar-mobile-open.png") }); }
-  assert.equal(await mobileMenu.locator(".side-nav a").count(), 9);
+  assert.equal(await mobileMenu.locator(".side-nav a").count(), 10);
   await visible(mobileMenu.getByRole("link", { name: "תקלות ופתיחות הגבלה" }));
   await button(page, "סגירת תפריט").click();
   await page.setViewportSize({ width: 320, height: 600 });
@@ -747,7 +747,7 @@ try {
   await worker.waitForURL("**/dashboard");
   await visible(worker.getByText("ממשק סוכן · קטלוג והצעות מחיר"));
   assert.deepEqual(await worker.locator(".app-shell > .sidebar .side-nav a").evaluateAll((items) => items.map((item) => new URL(item.href).pathname)),
-    ["/dashboard", "/quotes", "/orders", "/catalog", "/faults", "/customers", "/repairs", "/models", "/standards"]);
+    ["/dashboard", "/quotes", "/orders", "/catalog", "/faults", "/inventory", "/customers", "/repairs", "/models", "/standards"]);
   await visible(worker.locator(".app-shell > .sidebar .side-create", { hasText: "הצעת מחיר חדשה" }));
   await worker.goto("/quotes");
   await visible(heading(worker, "הצעות מחיר"));

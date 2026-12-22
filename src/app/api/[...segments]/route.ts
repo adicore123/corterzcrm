@@ -21,6 +21,7 @@ type Route = { params: Promise<{ segments: string[] }> };
 const privateHeaders = { "Cache-Control": "private, no-store" };
 const validModule = z.enum(modules);
 const photoModule = z.enum(["standards", "repairs", "models", "faults"]);
+const uploadPhotoModule = z.enum(["standards", "repairs", "models", "faults", "inventory"]);
 
 function json(value: unknown, status = 200) {
   return NextResponse.json(value, { status, headers: privateHeaders });
@@ -340,8 +341,11 @@ async function mutate(request: NextRequest, { params }: Route) {
       return json(await authorizeAttachmentUpload(input.id, input.kind), 201);
     }
     if (resource === "uploads" && !id && method === "POST" && usesBlobStorage()) {
-      const kind = photoModule.parse(sub);
-      if (!canEditModule(user.role, kind)) {
+      const kind = uploadPhotoModule.parse(sub);
+      const allowed = kind === "inventory"
+        ? (user.role === "admin" || user.role === "employee")
+        : canEditModule(user.role, kind);
+      if (!allowed) {
         throw new AppError(403, "לחשבון סוכן יש הרשאת צפייה בלבד במודול זה.");
       }
       const { value } = await parseBody(request);

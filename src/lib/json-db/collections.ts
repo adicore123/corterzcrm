@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { activitySchema, catalogModelSchema, counterSchema, customerSchema, faultGuideSchema, repairSchema, sessionSchema, standardSchema, systemSettingsSchema, userSchema, type SystemSettings } from "../validation/models";
+import { inventoryItemSchema } from "../inventory/schema";
 import { orderSchema } from "../orders/schema";
 import { quoteSchema } from "../quotes/schema";
 
@@ -8,6 +9,7 @@ export const collections = {
   repairs: { file: "repairs.json", schema: z.array(repairSchema) },
   quotes: { file: "quotes.json", schema: z.array(quoteSchema) },
   orders: { file: "orders.json", schema: z.array(orderSchema) },
+  inventory: { file: "inventory.json", schema: z.array(inventoryItemSchema) },
   customers: { file: "customers.json", schema: z.array(customerSchema) },
   models: { file: "models.json", schema: z.array(catalogModelSchema) },
   faults: { file: "fault-guides.json", schema: z.array(faultGuideSchema) },

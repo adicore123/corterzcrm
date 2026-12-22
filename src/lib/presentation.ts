@@ -11,6 +11,7 @@ export const labels = {
   catalog: "קטלוג סוכנים",
   quotes: "הצעות מחיר",
   orders: "הזמנות",
+  inventory: "ניהול מלאי",
   settings: "הגדרות",
 };
 

@@ -26,6 +26,7 @@ test("role-oriented navigation hierarchy and primary actions match Cortez workfl
     "customers",
     "orders",
     "quotes",
+    "inventory",
   ]);
   assert.equal(navigationGroupsForRole("employee")[1].groupLabel, "ידע וקטלוג");
   assert.equal(primaryActionForRole("employee").label, "פתיחת תיקון");
@@ -52,6 +53,7 @@ test("nested detail and edit routes keep parent navigation module highlighted", 
   assert.equal(resolveActiveNavKey("/repairs/new"), "repairs");
   assert.equal(resolveActiveNavKey("/repairs/rep-42/edit"), "repairs");
   assert.equal(resolveActiveNavKey("/customers/c-9"), "customers");
+  assert.equal(resolveActiveNavKey("/inventory"), "inventory");
   assert.equal(resolveActiveNavKey("/settings"), "settings");
   assert.equal(resolveActiveNavKey("/"), "dashboard");
 });

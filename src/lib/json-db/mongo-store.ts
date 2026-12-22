@@ -18,6 +18,7 @@ const ARRAY_COLLECTION_NAMES: Record<ArrayCollectionKey, string> = {
   repairs: "crm_repairs",
   quotes: "crm_quotes",
   orders: "crm_orders",
+  inventory: "crm_inventory",
   customers: "crm_customers",
   models: "crm_models",
   faults: "crm_faults",
@@ -173,6 +174,8 @@ async function ensureIndexes(db: Db) {
     db.collection("crm_orders").createIndex({ number: 1 }),
     db.collection("crm_orders").createIndex({ createdBy: 1, createdAt: -1 }),
     db.collection("crm_orders").createIndex({ status: 1 }),
+    db.collection("crm_inventory").createIndex({ updatedAt: -1 }),
+    db.collection("crm_inventory").createIndex({ name: 1 }),
     db.collection("crm_customers").createIndex({ phone: 1 }),
     db.collection("crm_models").createIndex({ name: 1 }),
     db.collection("crm_faults").createIndex({ model: 1 }),
@@ -419,6 +422,7 @@ const readCollectionCachedForRender = cache(async (key: Collection) => {
 export type LockScope =
   | "orders"
   | "quotes"
+  | "inventory"
   | "repairs"
   | "standards"
   | "customers"
@@ -430,6 +434,7 @@ const ALL_LOCK_IDS = [
   "tx_lock:auth",
   "tx_lock:customers",
   "tx_lock:faults",
+  "tx_lock:inventory",
   "tx_lock:models",
   "tx_lock:orders",
   "tx_lock:quotes",
@@ -757,6 +762,7 @@ export async function readMongoBackup(id: string) {
     repairs: grouped.repairs,
     quotes: grouped.quotes,
     orders: grouped.orders,
+    inventory: grouped.inventory ?? [],
     customers: grouped.customers,
     models: grouped.models,
     faults: grouped.faults,

@@ -42,6 +42,7 @@ const HOT_CACHEABLE_KEYS = new Set<Collection>([
   "faults",
   "orders",
   "quotes",
+  "inventory",
   "users",
 ]);
 const HOT_CACHE_TTL_MS = 30_000;
@@ -111,6 +112,7 @@ export function warmAllCollectionsInBackground(): Promise<void> {
     "customers",
     "faults",
     "quotes",
+    "inventory",
   ];
   return Promise.all(
     keysToWarm.map((key) => {
@@ -187,6 +189,7 @@ async function initialize(root: string) {
       "uploads/models",
       "uploads/faults",
       "uploads/faults-files",
+      "uploads/inventory",
       "backups",
     ].map((directory) =>
       mkdir(path.join(/* turbopackIgnore: true */ root, directory), {

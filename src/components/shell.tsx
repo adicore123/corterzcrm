@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import {
   Bike,
+  Boxes,
   CalendarDays,
   ChevronLeft,
   ClipboardList,
@@ -48,6 +49,7 @@ const navigationIcons: Record<NavKey, LucideIcon> = {
   dashboard: LayoutDashboard,
   orders: PackagePlus,
   quotes: FileText,
+  inventory: Boxes,
   catalog: Sparkles,
   repairs: Wrench,
   standards: ClipboardList,
@@ -155,7 +157,7 @@ export function Shell({
     const priorityRoutes =
       user.role === "agent"
         ? ["/quotes", "/orders", "/catalog", "/dashboard", "/faults"]
-        : ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/standards", "/models", "/faults"];
+        : ["/dashboard", "/repairs", "/customers", "/orders", "/quotes", "/inventory", "/standards", "/models", "/faults"];
 
     const timers: number[] = [];
     const bootTimer = window.setTimeout(() => {
@@ -464,6 +466,13 @@ export function Shell({
           desc: "הפקת הצעת מחיר ממותגת ושליחה בוואטסאפ",
           href: "/quotes?new=1",
           icon: FileText,
+          tone: "green",
+        },
+        {
+          label: "פריט חדש במלאי",
+          desc: "הוספת פריט עם מחיר עלות, כמות ותמונה",
+          href: "/inventory?new=1",
+          icon: Boxes,
           tone: "green",
         },
         {
