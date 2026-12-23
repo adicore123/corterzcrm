@@ -35,7 +35,10 @@ import {
   newRequestId,
   requestJson,
   stageBlobPhotosBatch,
+  uploadSinglePhotoRecord,
+  type StagedPhotoResult,
 } from "@/lib/client-api";
+import { ACCEPT_PHOTO_GALLERY, prepareClientImage } from "@/lib/client-photo";
 import {
   inventoryItemTotalAgorot,
   inventoryPhotoUrl,
@@ -43,7 +46,16 @@ import {
 } from "@/lib/inventory/schema";
 import { formatDate } from "@/lib/presentation";
 
-const ACCEPT_GALLERY = "image/jpeg,image/png,image/webp,image/heic,image/heif,image/*";
+const DIRECT_MULTIPART_FALLBACK_MAX_BYTES = 3.8 * 1024 * 1024;
+
+type PendingInventoryPhoto = {
+  id: string;
+  file: File;
+  previewUrl: string | null;
+  needsServerDecode?: boolean;
+  uploadStatus: "idle" | "uploading" | "uploaded";
+  stagedPromise?: Promise<StagedPhotoResult>;
+};
 
 const formatShekels = (agorot: number) => {
   const isWhole = agorot % 100 === 0;
@@ -54,89 +66,6 @@ const formatShekels = (agorot: number) => {
     maximumFractionDigits: isWhole ? 0 : 2,
   }).format(agorot / 100);
 };
-
-function isHeicFile(file: File): boolean {
-  const lowerName = file.name.toLowerCase();
-  const lowerType = file.type.toLowerCase();
-  return (
-    lowerType.includes("heic")
-    || lowerType.includes("heif")
-    || lowerName.endsWith(".heic")
-    || lowerName.endsWith(".heif")
-  );
-}
-
-/**
- * Compresses mobile camera photos client-side into WebP/JPEG (max 1600px) for fast upload,
- * while gracefully falling back to server-side Sharp/HEIC normalization if needed.
- */
-async function prepareMobileImage(file: File): Promise<{
-  file: File;
-  previewUrl: string | null;
-  needsServerDecode: boolean;
-}> {
-  let workingFile = file;
-
-  if (isHeicFile(file)) {
-    try {
-      const { heicTo } = await import("heic-to");
-      const converted = await heicTo({ blob: file, type: "image/jpeg", quality: 0.85 });
-      const blob = Array.isArray(converted) ? converted[0] : converted;
-      if (blob) {
-        workingFile = new File(
-          [blob],
-          file.name.replace(/\.(heic|heif)$/i, ".jpg") || "photo.jpg",
-          { type: "image/jpeg" },
-        );
-      }
-    } catch {
-      return { file, previewUrl: null, needsServerDecode: true };
-    }
-  }
-
-  try {
-    const bitmap = await createImageBitmap(workingFile);
-    try {
-      const maxEdge = 1600;
-      const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height, 1));
-      const targetW = Math.max(1, Math.round(bitmap.width * scale));
-      const targetH = Math.max(1, Math.round(bitmap.height * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("No 2D context");
-      ctx.drawImage(bitmap, 0, 0, targetW, targetH);
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/webp", 0.84),
-      );
-      if (blob && blob.size > 0 && blob.size < workingFile.size) {
-        const compressed = new File(
-          [blob],
-          workingFile.name.replace(/\.[^.]+$/, ".webp") || "photo.webp",
-          { type: "image/webp" },
-        );
-        return {
-          file: compressed,
-          previewUrl: URL.createObjectURL(compressed),
-          needsServerDecode: false,
-        };
-      }
-    } finally {
-      bitmap.close();
-    }
-  } catch {
-    if (isHeicFile(workingFile)) {
-      return { file: workingFile, previewUrl: null, needsServerDecode: true };
-    }
-  }
-
-  return {
-    file: workingFile,
-    previewUrl: URL.createObjectURL(workingFile),
-    needsServerDecode: false,
-  };
-}
 
 function stockBadge(quantity: number) {
   if (quantity === 0) {
@@ -384,17 +313,16 @@ export function InventoryWorkspace({
   const [name, setName] = useState("");
   const [costText, setCostText] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [pendingPhoto, setPendingPhoto] = useState<{
-    file: File;
-    previewUrl: string | null;
-    needsServerDecode: boolean;
-  } | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<PendingInventoryPhoto | null>(null);
   const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const createRequestIdRef = useRef("");
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+  const photoSelectSeqRef = useRef(0);
 
   // Quick inline quantity updates (instant optimistic UI + debounced PATCH per item)
   const [qtySaveState, setQtySaveState] = useState<Record<string, "saving" | "saved">>({});
@@ -417,15 +345,24 @@ export function InventoryWorkspace({
   }, []);
 
   useEffect(() => {
+    const urls = objectUrlsRef.current;
     return () => {
-      if (pendingPhoto?.previewUrl) URL.revokeObjectURL(pendingPhoto.previewUrl);
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
     };
-  }, [pendingPhoto]);
+  }, []);
 
   function clearPendingPhoto() {
-    if (pendingPhoto?.previewUrl) URL.revokeObjectURL(pendingPhoto.previewUrl);
-    setPendingPhoto(null);
+    photoSelectSeqRef.current += 1;
+    setPendingPhoto((current) => {
+      if (current?.previewUrl) {
+        URL.revokeObjectURL(current.previewUrl);
+        objectUrlsRef.current.delete(current.previewUrl);
+      }
+      return null;
+    });
     setPhotoError("");
+    setUploadProgress(null);
   }
 
   function openCreateModal() {
@@ -455,24 +392,82 @@ export function InventoryWorkspace({
     setModalOpen(true);
   }
 
-  async function handleSelectPhoto(fileList: FileList | null) {
-    const file = fileList?.[0];
-    if (!file) return;
-    if (file.size > 20 * 1024 * 1024) {
-      setPhotoError("גודל התמונה חורג מ־20 מ״ב. יש לבחור תמונה קטנה יותר.");
-      return;
-    }
+  async function handleSelectPhoto(file: File, fromCamera: boolean) {
+    const seq = ++photoSelectSeqRef.current;
     setPhotoProcessing(true);
     setPhotoError("");
+    setFormError("");
     try {
-      const prepared = await prepareMobileImage(file);
-      if (pendingPhoto?.previewUrl) URL.revokeObjectURL(pendingPhoto.previewUrl);
-      setPendingPhoto(prepared);
+      const prepared = await prepareClientImage(file, fromCamera);
+      if (seq !== photoSelectSeqRef.current) return;
+      if (!prepared) {
+        setPhotoError("לא ניתן היה לעבד את התמונה. יש לבחור תמונה תקינה עד 20 מ״ב.");
+        return;
+      }
+
+      const previewUrl = prepared.needsServerDecode ? null : URL.createObjectURL(prepared.file);
+      if (previewUrl) objectUrlsRef.current.add(previewUrl);
+
+      const photoId = newRequestId();
+      const nextItem: PendingInventoryPhoto = {
+        id: photoId,
+        file: prepared.file,
+        previewUrl,
+        needsServerDecode: prepared.needsServerDecode,
+        uploadStatus: cloudUploads ? "uploading" : "idle",
+      };
+
+      let resolveStaged: ((val: StagedPhotoResult) => void) | undefined;
+      let rejectStaged: ((err: unknown) => void) | undefined;
+
+      if (cloudUploads) {
+        nextItem.stagedPromise = new Promise<StagedPhotoResult>((resolve, reject) => {
+          resolveStaged = resolve;
+          rejectStaged = reject;
+        });
+        // Prevent unhandled rejection warning if background upload fails before submit
+        nextItem.stagedPromise.catch(() => undefined);
+      }
+
+      setPendingPhoto((prev) => {
+        if (prev?.previewUrl) {
+          URL.revokeObjectURL(prev.previewUrl);
+          objectUrlsRef.current.delete(prev.previewUrl);
+        }
+        return nextItem;
+      });
       setRemoveExistingPhoto(false);
+
+      if (cloudUploads) {
+        void stageBlobPhotosBatch(
+          "inventory",
+          [{ id: photoId, file: prepared.file }],
+          undefined,
+          (_id, res) => {
+            resolveStaged?.(res);
+            setPendingPhoto((current) =>
+              current && current.id === photoId
+                ? { ...current, uploadStatus: "uploaded", stagedPromise: Promise.resolve(res) }
+                : current,
+            );
+          },
+        ).catch((err) => {
+          rejectStaged?.(err);
+          setPendingPhoto((current) =>
+            current && current.id === photoId
+              ? { ...current, uploadStatus: "idle", stagedPromise: undefined }
+              : current,
+          );
+        });
+      }
     } catch {
-      setPhotoError("לא ניתן לקרוא את התמונה שנבחרה. נסו לבחור תמונה אחרת.");
+      if (seq === photoSelectSeqRef.current) {
+        setPhotoError("לא ניתן לקרוא את התמונה שנבחרה. נסו לבחור תמונה אחרת.");
+      }
     } finally {
-      setPhotoProcessing(false);
+      if (seq === photoSelectSeqRef.current) {
+        setPhotoProcessing(false);
+      }
     }
   }
 
@@ -508,13 +503,33 @@ export function InventoryWorkspace({
     }
 
     setSubmitting(true);
+    if (pendingPhoto) setUploadProgress(0);
     try {
-      let stagedPhoto: { id: string; name: string } | undefined;
+      let stagedPhoto: StagedPhotoResult | undefined;
+      let useDirectMultipart = Boolean(pendingPhoto && !cloudUploads);
+
       if (pendingPhoto && cloudUploads) {
-        const staged = await stageBlobPhotosBatch("inventory", [
-          { id: newRequestId(), file: pendingPhoto.file },
-        ]);
-        stagedPhoto = staged[0];
+        try {
+          if (pendingPhoto.stagedPromise) {
+            stagedPhoto = await pendingPhoto.stagedPromise;
+            setUploadProgress(100);
+          } else {
+            const staged = await stageBlobPhotosBatch(
+              "inventory",
+              [{ id: pendingPhoto.id, file: pendingPhoto.file }],
+              (pct) => setUploadProgress(pct),
+            );
+            stagedPhoto = staged[0];
+          }
+        } catch (blobErr) {
+          // If direct client-to-Blob upload is blocked by a mobile carrier/proxy, gracefully fall back
+          // to same-origin multipart upload whenever the compressed photo fits under the serverless body limit.
+          if (pendingPhoto.file.size <= DIRECT_MULTIPART_FALLBACK_MAX_BYTES) {
+            useDirectMultipart = true;
+          } else {
+            throw blobErr;
+          }
+        }
       }
 
       const payload: Record<string, unknown> = {
@@ -538,16 +553,14 @@ export function InventoryWorkspace({
       const method = editingItem ? "PUT" : "POST";
 
       let saved: InventoryItem;
-      if (pendingPhoto && !cloudUploads) {
-        const formData = new FormData();
-        formData.set("payload", JSON.stringify(payload));
-        formData.set("photo", pendingPhoto.file);
-        const response = await fetch(endpoint, { method, body: formData });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.error || "לא ניתן לשמור את הפריט. יש לנסות שוב.");
-        }
-        saved = data as InventoryItem;
+      if (pendingPhoto && useDirectMultipart) {
+        saved = await uploadSinglePhotoRecord<InventoryItem>(
+          endpoint,
+          method,
+          payload,
+          pendingPhoto.file,
+          (pct) => setUploadProgress(pct),
+        );
       } else {
         saved = await requestJson<InventoryItem>(endpoint, method, payload);
       }
@@ -565,9 +578,12 @@ export function InventoryWorkspace({
       setModalOpen(false);
       startTransition(() => router.refresh());
     } catch (caught) {
-      setFormError((caught as Error).message);
+      const message = (caught as Error).message || "לא ניתן לשמור את הפריט. יש לנסות שוב.";
+      setFormError(message);
+      addToast({ title: "השמירה נכשלה", description: message, variant: "destructive" });
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
     }
   }
 
@@ -1168,9 +1184,12 @@ export function InventoryWorkspace({
                     className="sr-only"
                     accept="image/*"
                     capture="environment"
-                    onChange={(e) => {
-                      void handleSelectPhoto(e.currentTarget.files);
-                      e.currentTarget.value = "";
+                    disabled={submitting}
+                    onChange={async (event) => {
+                      const input = event.currentTarget;
+                      const selected = Array.from(input.files ?? []);
+                      if (selected.length) await handleSelectPhoto(selected[0], true);
+                      input.value = "";
                     }}
                   />
                   <label className="button button-outline inventory-photo-btn" htmlFor={cameraInputId}>
@@ -1184,10 +1203,13 @@ export function InventoryWorkspace({
                     id={galleryInputId}
                     type="file"
                     className="sr-only"
-                    accept={ACCEPT_GALLERY}
-                    onChange={(e) => {
-                      void handleSelectPhoto(e.currentTarget.files);
-                      e.currentTarget.value = "";
+                    accept={ACCEPT_PHOTO_GALLERY}
+                    disabled={submitting}
+                    onChange={async (event) => {
+                      const input = event.currentTarget;
+                      const selected = Array.from(input.files ?? []);
+                      if (selected.length) await handleSelectPhoto(selected[0], false);
+                      input.value = "";
                     }}
                   />
                   <label className="button button-outline inventory-photo-btn" htmlFor={galleryInputId}>
@@ -1196,6 +1218,10 @@ export function InventoryWorkspace({
                   </label>
                 </div>
               </div>
+
+              <small className="muted" style={{ fontSize: "0.78rem" }}>
+                תומך בצילום ישיר וב־HEIC מ־iPhone ו־Samsung · דחיסה אוטומטית (עד 20 מ״ב)
+              </small>
 
               {photoProcessing && (
                 <p className="muted" role="status" style={{ fontSize: "0.82rem" }}>
@@ -1218,20 +1244,35 @@ export function InventoryWorkspace({
                       className="inventory-photo-preview-img"
                     />
                   ) : (
-                    <span className="inventory-heic-chip">HEIC · יומר בשמירה</span>
+                    <span className="inventory-heic-chip">
+                      {pendingPhoto?.uploadStatus === "uploaded"
+                        ? "HEIC · מוכן ✓"
+                        : pendingPhoto?.uploadStatus === "uploading"
+                          ? "HEIC · מעלה…"
+                          : "HEIC · יומר בשמירה"}
+                    </span>
                   )}
                   <div className="inventory-photo-preview-meta">
                     <strong>
                       {pendingPhoto ? pendingPhoto.file.name : editingItem?.photo?.name || "תמונה שמורה"}
                     </strong>
                     <small className="muted">
-                      {pendingPhoto ? "מוכן לשמירה" : "תמונה קיימת בפריט"}
+                      {pendingPhoto
+                        ? pendingPhoto.uploadStatus === "uploading"
+                          ? "מעלה תמונה ברקע…"
+                          : pendingPhoto.uploadStatus === "uploaded"
+                            ? "הועלה ומוכן לשמירה ✓"
+                            : pendingPhoto.needsServerDecode
+                              ? "יומר ויישמר אוטומטית"
+                              : "מוכן לשמירה"
+                        : "תמונה קיימת בפריט"}
                     </small>
                   </div>
                   <button
                     type="button"
                     className="inventory-photo-clear"
                     aria-label="הסרת תמונה"
+                    disabled={submitting}
                     onClick={() => {
                       if (pendingPhoto) {
                         clearPendingPhoto();
@@ -1242,6 +1283,14 @@ export function InventoryWorkspace({
                   >
                     <X size={16} />
                   </button>
+                </div>
+              )}
+
+              {uploadProgress !== null && (
+                <div className="upload-progress" role="status" aria-live="polite">
+                  <span>מעלה תמונה…</span>
+                  <progress value={uploadProgress} max={100} />
+                  <span dir="ltr">{uploadProgress}%</span>
                 </div>
               )}
             </div>

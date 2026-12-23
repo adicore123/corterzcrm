@@ -22,7 +22,7 @@ async function parseUpdatePayload(request: NextRequest): Promise<{
   file?: File;
 }> {
   const type = request.headers.get("content-type") ?? "";
-  if (type.toLowerCase().startsWith("multipart/form-data;")) {
+  if (/^multipart\/form-data\b/i.test(type)) {
     const contentLength = Number(request.headers.get("content-length"));
     if (contentLength > maxImageBytes + 256 * 1024) {
       throw new AppError(413, "התמונה גדולה מדי. יש לבחור תמונה של עד 20 מ״ב.");

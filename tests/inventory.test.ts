@@ -6,6 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { inflateRawSync } from "node:zlib";
 import sharp from "sharp";
+import {
+  detectHeicFile,
+  inferPhotoMimeType,
+  sanitizeBlobContentType,
+} from "../src/lib/client-photo";
 import { buildInventoryExcelBuffer } from "../src/lib/inventory/excel";
 import {
   createInventoryItem,
@@ -139,6 +144,23 @@ test("inventory CRUD, photo storage, RBAC, and RTL Excel (.xlsx) generation work
     assert.match(sheetXml, /SUM\(D2:D3\)/);
     assert.match(sheetXml, /SUM\(E2:E3\)/);
 
+    // Mobile camera photo with empty MIME type & extensionless name (common on Android/Samsung)
+    const mobileJpeg = await sharp({
+      create: { width: 160, height: 120, channels: 3, background: { r: 24, g: 112, b: 205 } },
+    })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+    const androidCameraFile = new File([new Uint8Array(mobileJpeg)], "1000012345", { type: "" });
+    const mobileCreated = await createInventoryItem(
+      { name: "מטען מהיר 48V", quantity: 6 },
+      androidCameraFile,
+      admin,
+    );
+    assert.ok(mobileCreated.photo, "Mobile photo with empty MIME must be normalized and stored");
+    const savedMobileWebp = await readPhoto("inventory", mobileCreated.photo.id);
+    assert.ok(savedMobileWebp.length > 0);
+    await deleteInventoryItem(mobileCreated.id, "5522", admin, "test-scope");
+
     // Protected delete removes item + photo
     await deleteInventoryItem(created.id, "5522", admin, "test-scope");
     const afterDelete = await listInventoryItems();
@@ -153,4 +175,27 @@ test("inventory CRUD, photo storage, RBAC, and RTL Excel (.xlsx) generation work
     else process.env.VERCEL = prevVercel;
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+});
+
+test("mobile photo MIME normalization and magic-byte HEIC detection handle iPhone/Samsung edge cases", async () => {
+  assert.equal(sanitizeBlobContentType("image/jpg"), "image/jpeg");
+  assert.equal(sanitizeBlobContentType("image/pjpeg"), "image/jpeg");
+  assert.equal(sanitizeBlobContentType("image/x-heic"), "image/heic");
+  assert.equal(sanitizeBlobContentType(""), "application/octet-stream");
+  assert.equal(sanitizeBlobContentType("image/unknown-vendor"), "application/octet-stream");
+
+  const camNoMime = new File([new Uint8Array([1, 2, 3])], "camera_capture", { type: "" });
+  assert.equal(inferPhotoMimeType(camNoMime, true), "image/jpeg");
+  assert.equal(inferPhotoMimeType(camNoMime, false), "");
+
+  // ISO BMFF header with 'ftypheic' disguised as .jpg with empty MIME
+  const fakeHeic = new Uint8Array([
+    0x00, 0x00, 0x00, 0x18,
+    0x66, 0x74, 0x79, 0x70, // "ftyp"
+    0x68, 0x65, 0x69, 0x63, // "heic"
+    0x00, 0x00, 0x00, 0x00,
+    0x6d, 0x69, 0x66, 0x31,
+  ]);
+  const disguisedHeic = new File([fakeHeic], "IMG_2026.jpg", { type: "" });
+  assert.equal(await detectHeicFile(disguisedHeic, ""), true);
 });

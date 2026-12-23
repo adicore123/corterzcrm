@@ -13,6 +13,10 @@ import {
   type StagedAttachmentPayload,
   type StagedPhotoResult,
 } from "@/lib/client-api";
+import {
+  prepareClientImage,
+  type PreparedClientPhoto,
+} from "@/lib/client-photo";
 import { mapConcurrent } from "@/lib/utils";
 import type { Attachment, Module, Photo, PhotoModule } from "@/lib/validation/models";
 import { useToast } from "@/components/ui/toast";
@@ -37,194 +41,6 @@ export type PendingAttachment = {
 };
 
 const unsavedMessage = "יש שינויים שלא נשמרו. לצאת מהטופס?";
-const supportedImages = ["image/jpeg", "image/png", "image/webp"];
-const maxUploadBytes = 20 * 1024 * 1024;
-const compressThresholdBytes = 220 * 1024;
-const clientHeicMaxBytes = 10 * 1024 * 1024;
-const heicBrands = new Set([
-  "heic",
-  "heix",
-  "hevc",
-  "hevx",
-  "mif1",
-  "msf1",
-  "heif",
-  "heim",
-  "heis",
-  "hevm",
-  "hevs",
-]);
-
-function inferMimeType(file: File, fromCamera: boolean): string {
-  const raw = (file.type || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase()
-    .replace("image/jpg", "image/jpeg");
-  if (raw && raw !== "application/octet-stream") return raw;
-  const name = (file.name || "").toLowerCase();
-  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
-  if (name.endsWith(".png")) return "image/png";
-  if (name.endsWith(".webp")) return "image/webp";
-  if (name.endsWith(".heic")) return "image/heic";
-  if (name.endsWith(".heif")) return "image/heif";
-  if (name.endsWith(".avif")) return "image/avif";
-  if (name.endsWith(".gif")) return "image/gif";
-  return fromCamera ? "image/jpeg" : "";
-}
-
-async function detectHeicFile(file: File, inferred: string): Promise<boolean> {
-  if (inferred === "image/heic" || inferred === "image/heif") return true;
-  try {
-    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
-    if (head.length < 12) return false;
-    if (head[4] !== 0x66 || head[5] !== 0x74 || head[6] !== 0x79 || head[7] !== 0x70) return false;
-    const major = String.fromCharCode(head[8], head[9], head[10], head[11]).toLowerCase();
-    if (major === "avif" || major === "avis") return false;
-    return heicBrands.has(major);
-  } catch {
-    return false;
-  }
-}
-
-type DecodedImage = {
-  width: number;
-  height: number;
-  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
-  cleanup: () => void;
-};
-
-async function decodeClientImage(file: Blob): Promise<DecodedImage> {
-  try {
-    // Use resizeWidth on large mobile shots (e.g. 48MP/108MP) to avoid 400MB+ bitmap RAM spikes.
-    const bitmap =
-      file.size > 1.8 * 1024 * 1024
-        ? await createImageBitmap(file, {
-            imageOrientation: "from-image",
-            resizeWidth: 1920,
-            resizeQuality: "high",
-          })
-            .catch(() => createImageBitmap(file, { imageOrientation: "from-image" }))
-            .catch(() => createImageBitmap(file))
-        : await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() =>
-            createImageBitmap(file),
-          );
-    return {
-      width: bitmap.width,
-      height: bitmap.height,
-      draw: (ctx, w, h) => ctx.drawImage(bitmap, 0, 0, w, h),
-      cleanup: () => bitmap.close(),
-    };
-  } catch {
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("Image load failed"));
-        img.src = url;
-        if (typeof img.decode === "function") {
-          img.decode().then(resolve, () => undefined);
-        }
-      });
-      return {
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-        draw: (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
-        cleanup: () => URL.revokeObjectURL(url),
-      };
-    } catch (error) {
-      URL.revokeObjectURL(url);
-      throw error;
-    }
-  }
-}
-
-function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number) {
-  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
-}
-
-async function compressDecodedBlob(source: Blob, originalName: string): Promise<File> {
-  const decoded = await decodeClientImage(source);
-  const canvas = document.createElement("canvas");
-  try {
-    const scale = Math.min(1, 1920 / Math.max(decoded.width, decoded.height, 1));
-    const width = Math.max(1, Math.round(decoded.width * scale));
-    const height = Math.max(1, Math.round(decoded.height * scale));
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("No 2d context");
-    decoded.draw(context, width, height);
-    let blob = await canvasToBlob(canvas, "image/webp", 0.82);
-    if (!blob || blob.type !== "image/webp" || blob.size > 4_000_000) {
-      blob = await canvasToBlob(canvas, "image/jpeg", 0.82);
-    }
-    if (blob && blob.size > 4_000_000) {
-      blob = await canvasToBlob(canvas, "image/jpeg", 0.72);
-    }
-    if (!blob || blob.size > maxUploadBytes) throw new Error("Canvas export failed");
-    const ext = blob.type === "image/jpeg" ? ".jpg" : ".webp";
-    const baseName = (originalName || "photo").replace(/\.[^.]+$/, "") || "photo";
-    return new File([blob], baseName.slice(0, 245) + ext, { type: blob.type });
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-    decoded.cleanup();
-  }
-}
-
-type PreparedPhoto = { file: File; needsServerDecode?: boolean };
-
-async function prepareClientImage(file: File, fromCamera = false): Promise<PreparedPhoto | null> {
-  if (file.size <= 0) return null;
-  const inferred = inferMimeType(file, fromCamera);
-  const isHeic = await detectHeicFile(file, inferred);
-  if (isHeic) {
-    if (file.size <= clientHeicMaxBytes) {
-      try {
-        const { heicTo } = await import("heic-to/next");
-        const converted = await heicTo({ blob: file, type: "image/jpeg", quality: 0.86 });
-        const compressed = await compressDecodedBlob(converted, file.name || "photo.heic");
-        return { file: compressed };
-      } catch {
-        // Fall through to server-side HEIC decoding.
-      }
-    }
-    if (file.size <= maxUploadBytes) {
-      const buffer = await file.arrayBuffer().catch(() => null);
-      if (!buffer) return null;
-      return {
-        file: new File([buffer], file.name || "photo.heic", { type: "image/heic" }),
-        needsServerDecode: true,
-      };
-    }
-    return null;
-  }
-
-  const supported = supportedImages.includes(inferred);
-  if (!fromCamera && supported && file.size <= compressThresholdBytes) {
-    // Snapshot bytes immediately so Android content:// handles remain readable until submit.
-    const buffer = await file.arrayBuffer().catch(() => null);
-    if (!buffer) return null;
-    return { file: new File([buffer], file.name || "photo.jpg", { type: inferred }) };
-  }
-  if (!supported && !inferred.startsWith("image/")) return null;
-  try {
-    return { file: await compressDecodedBlob(file, file.name || "photo") };
-  } catch {
-    if (file.size <= maxUploadBytes) {
-      const buffer = await file.arrayBuffer().catch(() => null);
-      if (!buffer) return null;
-      return {
-        file: new File([buffer], file.name || "photo.jpg", {
-          type: inferred || "application/octet-stream",
-        }),
-      };
-    }
-    return null;
-  }
-}
 
 export function useUnsaved(dirty: boolean, ignore: { current: boolean }) {
   const [promptOpen, setPromptOpen] = useState(false);
@@ -366,7 +182,7 @@ export function usePhotoDraft(
       const results = await mapConcurrent(files, 3, (file) =>
         prepareClientImage(file, fromCamera),
       );
-      const processed = results.filter((item): item is PreparedPhoto => item !== null);
+      const processed = results.filter((item): item is PreparedClientPhoto => item !== null);
 
       if (processed.length < files.length) {
         setError("לא ניתן היה לעבד אחת מהתמונות. יש לבחור תמונה עד 20 מ״ב.");

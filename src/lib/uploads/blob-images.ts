@@ -90,6 +90,33 @@ export async function prepareBlobPhotos(
   }
 }
 
+export async function saveDirectBlobPhotos(kind: PhotoModule, files: File[]): Promise<Photo[]> {
+  if (!files.length) return [];
+  for (const file of files) {
+    if (file.size > maxImageBytes) {
+      throw new AppError(400, "יש לבחור תמונות בגודל של עד 20 מ״ב לתמונה.");
+    }
+  }
+  const saved: Photo[] = [];
+  try {
+    return await mapConcurrent(files, 3, async (file) => {
+      const bytes = await normalizePhoto(Buffer.from(await file.arrayBuffer()), file.type, true);
+      const photo: Photo = {
+        id: randomUUID(),
+        name: file.name.slice(0, 255),
+        type: "image/webp",
+        bytes: bytes.length,
+      };
+      await put(photoPath(kind, photo.id), bytes, { ...privateAccess, contentType: photo.type });
+      saved.push(photo);
+      return photo;
+    });
+  } catch (error) {
+    await removeBlobPhotos(kind, saved);
+    throw error;
+  }
+}
+
 export async function removeBlobPhotos(kind: PhotoModule, photos: Photo[]) {
   if (!photos.length) return;
   await del(photos.map((photo) => photoPath(kind, photo.id))).catch((error) => {

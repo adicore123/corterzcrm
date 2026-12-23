@@ -1,3 +1,4 @@
+import { sanitizeBlobContentType } from "./client-photo";
 import { mapConcurrent } from "./utils";
 import type { PhotoModule } from "./validation/models";
 
@@ -36,6 +37,38 @@ export function uploadRecord(
       else reject(new Error(xhr.response?.error || "לא ניתן לשמור את הרשומה. יש לנסות שוב."));
     };
     xhr.onerror = () => reject(new Error("החיבור נקטע בזמן העלאת התמונות. יש לנסות שוב."));
+    xhr.send(data);
+  });
+}
+
+export function uploadSinglePhotoRecord<T>(
+  path: string,
+  method: string,
+  payload: unknown,
+  photo: File,
+  progress?: (value: number) => void,
+) {
+  return new Promise<T>((resolve, reject) => {
+    const data = new FormData();
+    data.set("payload", JSON.stringify(payload));
+    data.set("photo", photo);
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, path);
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (event) => {
+      if (progress && event.lengthComputable) {
+        progress(Math.min(99, Math.round((event.loaded * 100) / event.total)));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+        progress?.(100);
+        resolve(xhr.response as T);
+      } else {
+        reject(new Error(xhr.response?.error || "לא ניתן לשמור את הפריט. יש לנסות שוב."));
+      }
+    };
+    xhr.onerror = () => reject(new Error("החיבור נקטע בזמן העלאת התמונה. יש לנסות שוב."));
     xhr.send(data);
   });
 }
@@ -103,7 +136,7 @@ export async function stageBlobPhotosBatch(
       await put(grant.pathname, item.file, {
         access: "private",
         token: grant.token,
-        contentType: item.file.type || "application/octet-stream",
+        contentType: sanitizeBlobContentType(item.file.type),
         onUploadProgress: ({ loaded }) => {
           loadedById.set(item.id, loaded);
           report();

@@ -5,7 +5,11 @@ import { usesBlobStorage } from "../json-db/blob-store";
 import { usesMongoStorage } from "../json-db/mongo-client";
 import { readMongoDocById, stripUndefined } from "../json-db/mongo-store";
 import { audit, readCollection, serialized, writeCollection } from "../json-db/store";
-import { prepareBlobPhotos, removeBlobPhotos } from "../uploads/blob-images";
+import {
+  prepareBlobPhotos,
+  removeBlobPhotos,
+  saveDirectBlobPhotos,
+} from "../uploads/blob-images";
 import { removePhotos, savePhotos } from "../uploads/images";
 import {
   prepareMongoPhotos,
@@ -37,6 +41,11 @@ export async function listInventoryItems(): Promise<InventoryItem[]> {
 
 export async function getInventoryItem(id: string): Promise<InventoryItem> {
   const safeId = uuid.parse(id);
+  if (usesMongoStorage()) {
+    const doc = await readMongoDocById("inventory", safeId);
+    if (!doc) throw new AppError(404, "פריט המלאי לא נמצא.");
+    return doc;
+  }
   const items = await readCollection("inventory");
   const found = items.find((item) => item.id === safeId);
   if (!found) throw new AppError(404, "פריט המלאי לא נמצא.");
@@ -69,6 +78,10 @@ async function storeIncomingPhoto(
   if (!file) return undefined;
   if (usesMongoStorage()) {
     const saved = await saveDirectMongoPhotos("inventory", [file]);
+    return saved[0];
+  }
+  if (usesBlobStorage()) {
+    const saved = await saveDirectBlobPhotos("inventory", [file]);
     return saved[0];
   }
   const saved = await savePhotos("inventory", [file]);
