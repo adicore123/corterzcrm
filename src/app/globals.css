@@ -3925,64 +3925,135 @@ textarea:focus {
   gap: 8px;
 }
 
+.inventory-qty-editor-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.inventory-qty-editor-wrap.is-touch {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
 .inventory-inline-stepper {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
-  border: 1px solid #e2ded8;
+  border: 1px solid #dfd9d1;
   background: #faf9f7;
 }
 
-.inventory-inline-stepper button {
-  width: 30px;
-  height: 30px;
+.inventory-inline-stepper.is-touch {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 12px;
+}
+
+.inventory-step-btn {
+  width: 32px;
+  height: 32px;
   border-radius: 7px;
-  border: 1px solid transparent;
+  border: 1px solid #e6e1da;
   background: #fff;
   color: var(--foreground);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color 130ms, border-color 130ms, color 130ms;
+  transition: background-color 130ms, border-color 130ms, color 130ms, transform 100ms;
 }
 
-.inventory-inline-stepper button:hover:not(:disabled) {
+.inventory-step-btn:hover:not(:disabled) {
   background: #fff3f2;
   border-color: #dfb0ac;
   color: var(--primary);
 }
 
-.inventory-inline-stepper button:disabled {
-  opacity: 0.4;
+.inventory-step-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.inventory-step-btn:disabled {
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
-.inventory-inline-stepper strong {
-  min-width: 34px;
+.inventory-inline-stepper.is-touch .inventory-step-btn {
+  width: 48px;
+  height: 46px;
+  border-radius: 9px;
+}
+
+.inventory-inline-stepper.is-touch .inventory-step-btn.is-plus {
+  background: #fff5f4;
+  border-color: #e6b8b5;
+  color: var(--primary);
+}
+
+.inventory-qty-inline-input {
+  width: 56px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
   text-align: center;
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  appearance: textfield;
+  -moz-appearance: textfield;
 }
 
-.inventory-inline-stepper.is-touch button {
-  width: 40px;
-  height: 40px;
+.inventory-qty-inline-input::-webkit-outer-spin-button,
+.inventory-qty-inline-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
-.inventory-stepper-val {
-  display: grid;
-  place-items: center;
-  min-width: 48px;
-  line-height: 1.15;
+.inventory-qty-inline-input:hover,
+.inventory-qty-inline-input:focus {
+  background: #fff;
+  border-color: #cfc8be;
+  outline: none;
 }
 
-.inventory-stepper-val small {
-  font-size: 0.67rem;
+.inventory-qty-inline-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(191, 22, 25, 0.14);
+}
+
+.inventory-inline-stepper.is-touch .inventory-qty-inline-input {
+  width: 100%;
+  height: 46px;
+  font-size: 1.15rem;
+  background: #fff;
+  border-color: #e6e1da;
+  border-radius: 9px;
+}
+
+.inventory-qty-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.72rem;
+  font-weight: 720;
   color: var(--muted-foreground);
-  font-weight: 660;
+  white-space: nowrap;
+}
+
+.inventory-qty-feedback.is-saved {
+  color: #157347;
 }
 
 .inventory-row-actions {
@@ -4194,6 +4265,21 @@ textarea:focus {
     font-variant-numeric: tabular-nums;
   }
 
+  .inventory-mobile-qty-bar {
+    display: grid;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 11px;
+    background: #f8f6f2;
+    border: 1px solid #e9e4dc;
+  }
+
+  .inventory-mobile-qty-label {
+    font-size: 0.76rem;
+    font-weight: 740;
+    color: var(--muted-foreground);
+  }
+
   .inventory-mobile-footer {
     display: flex;
     align-items: center;
@@ -4201,6 +4287,11 @@ textarea:focus {
     gap: 8px;
     padding-top: 8px;
     border-top: 1px dashed #e9e5df;
+  }
+
+  .inventory-mobile-edit-btn {
+    flex: 1;
+    justify-content: center;
   }
 
   .inventory-mobile-summary {

@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Boxes,
   Camera,
+  Check,
   FileSpreadsheet,
   ImagePlus,
   Minus,
@@ -145,6 +146,118 @@ function stockBadge(quantity: number) {
     return <span className="status status-amber">מלאי נמוך</span>;
   }
   return <span className="status status-green">במלאי</span>;
+}
+
+function InlineQuantityEditor({
+  item,
+  canEdit,
+  touch = false,
+  saveState,
+  onCommit,
+}: {
+  item: InventoryItem;
+  canEdit: boolean;
+  touch?: boolean;
+  saveState?: "saving" | "saved";
+  onCommit: (nextQty: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const inputValue = draft ?? String(item.quantity);
+
+  function commitText(raw: string) {
+    setDraft(null);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 1_000_000) return;
+    if (parsed !== item.quantity) onCommit(parsed);
+  }
+
+  if (!canEdit) {
+    return (
+      <span className="inventory-readonly-qty">
+        כמות יחידות: <strong dir="ltr">{item.quantity.toLocaleString("he-IL")}</strong>
+      </span>
+    );
+  }
+
+  return (
+    <div className={"inventory-qty-editor-wrap" + (touch ? " is-touch" : "")}>
+      <div
+        className={"inventory-inline-stepper" + (touch ? " is-touch" : "")}
+        role="group"
+        aria-label={`עדכון כמות יחידות עבור ${item.name}`}
+      >
+        <button
+          type="button"
+          className="inventory-step-btn"
+          aria-label={`הפחתת כמות ל־${item.name}`}
+          disabled={item.quantity === 0}
+          onClick={() => {
+            setDraft(null);
+            onCommit(Math.max(0, item.quantity - 1));
+          }}
+        >
+          <Minus size={touch ? 18 : 15} />
+        </button>
+
+        <input
+          type="number"
+          inputMode="numeric"
+          dir="ltr"
+          min={0}
+          max={1_000_000}
+          step={1}
+          className="inventory-qty-inline-input"
+          aria-label={`כמות יחידות עבור ${item.name}`}
+          value={inputValue}
+          onFocus={(e) => {
+            setDraft(String(item.quantity));
+            e.currentTarget.select();
+          }}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === "" || /^\d{0,7}$/.test(val)) {
+              setDraft(val);
+            }
+          }}
+          onBlur={(e) => commitText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === "Escape") {
+              setDraft(null);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+
+        <button
+          type="button"
+          className="inventory-step-btn is-plus"
+          aria-label={`הוספת כמות ל־${item.name}`}
+          onClick={() => {
+            setDraft(null);
+            onCommit(Math.min(1_000_000, item.quantity + 1));
+          }}
+        >
+          <Plus size={touch ? 18 : 15} />
+        </button>
+      </div>
+
+      {saveState === "saving" && (
+        <span className="inventory-qty-feedback" role="status">
+          שומר…
+        </span>
+      )}
+      {saveState === "saved" && (
+        <span className="inventory-qty-feedback is-saved" role="status">
+          <Check size={12} aria-hidden /> נשמר
+        </span>
+      )}
+    </div>
+  );
 }
 
 type StockFilter = "all" | "in" | "low" | "out";
@@ -283,14 +396,25 @@ export function InventoryWorkspace({
   const [formError, setFormError] = useState("");
   const createRequestIdRef = useRef("");
 
-  // Quick qty adjustment & delete & lightbox states
-  const [busyQtyId, setBusyQtyId] = useState("");
+  // Quick inline quantity updates (instant optimistic UI + debounced PATCH per item)
+  const [qtySaveState, setQtySaveState] = useState<Record<string, "saving" | "saved">>({});
+  const qtyTimersRef = useRef<Map<string, number>>(new Map());
+  const qtySavedTimersRef = useRef<Map<string, number>>(new Map());
   const [listError, setListError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const timers = qtyTimersRef.current;
+    const savedTimers = qtySavedTimersRef.current;
+    return () => {
+      for (const id of timers.values()) window.clearTimeout(id);
+      for (const id of savedTimers.values()) window.clearTimeout(id);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -319,7 +443,11 @@ export function InventoryWorkspace({
   function openEditModal(item: InventoryItem) {
     setEditingItem(item);
     setName(item.name);
-    setCostText(String(Number((item.costPriceAgorot / 100).toFixed(2))));
+    setCostText(
+      item.costPriceAgorot !== undefined
+        ? String(Number((item.costPriceAgorot / 100).toFixed(2)))
+        : "",
+    );
     setQuantity(item.quantity);
     clearPendingPhoto();
     setRemoveExistingPhoto(false);
@@ -352,11 +480,11 @@ export function InventoryWorkspace({
     const cleaned = costText.trim().replace(/,/g, "");
     if (!cleaned) return null;
     const n = Number(cleaned);
-    return Number.isFinite(n) && n >= 0 ? n : null;
+    return Number.isFinite(n) && n >= 0 ? n : Number.NaN;
   }, [costText]);
 
   const draftTotalAgorot = useMemo(() => {
-    if (parsedCostNum === null || !Number.isInteger(quantity) || quantity < 0) return null;
+    if (parsedCostNum === null || Number.isNaN(parsedCostNum) || !Number.isInteger(quantity) || quantity < 0) return null;
     return Math.round(parsedCostNum * 100) * quantity;
   }, [parsedCostNum, quantity]);
 
@@ -370,8 +498,8 @@ export function InventoryWorkspace({
       setFormError("יש להזין שם פריט.");
       return;
     }
-    if (parsedCostNum === null) {
-      setFormError("יש להזין מחיר עלות תקין.");
+    if (parsedCostNum !== null && Number.isNaN(parsedCostNum)) {
+      setFormError("יש להזין מחיר עלות תקין (0 ומעלה) או להשאיר ריק.");
       return;
     }
     if (!Number.isInteger(quantity) || quantity < 0) {
@@ -391,9 +519,13 @@ export function InventoryWorkspace({
 
       const payload: Record<string, unknown> = {
         name: cleanName,
-        costPriceAgorot: Math.round(parsedCostNum * 100),
         quantity,
       };
+      if (parsedCostNum !== null) {
+        payload.costPriceAgorot = Math.round(parsedCostNum * 100);
+      } else if (editingItem) {
+        payload.costPriceAgorot = null;
+      }
       if (stagedPhoto) payload.stagedPhoto = stagedPhoto;
       if (!editingItem) {
         if (!createRequestIdRef.current) createRequestIdRef.current = newRequestId();
@@ -439,23 +571,56 @@ export function InventoryWorkspace({
     }
   }
 
-  async function adjustQuantity(item: InventoryItem, delta: number) {
-    if (!canEdit || busyQtyId) return;
-    const nextQty = Math.max(0, item.quantity + delta);
-    if (nextQty === item.quantity) return;
+  function commitInlineQuantity(item: InventoryItem, nextQty: number) {
+    if (!canEdit) return;
+    const clamped = Math.max(0, Math.min(1_000_000, Math.trunc(nextQty)));
+    if (clamped === item.quantity) return;
     setListError("");
-    setBusyQtyId(item.id);
-    try {
-      const updated = await requestJson<InventoryItem>(`/api/inventory/${item.id}`, "PATCH", {
-        quantity: nextQty,
-      });
-      setPatchedItems((prev) => ({ ...prev, [updated.id]: updated }));
-      startTransition(() => router.refresh());
-    } catch (caught) {
-      setListError((caught as Error).message);
-    } finally {
-      setBusyQtyId("");
-    }
+
+    const previousItem = item;
+    const optimistic: InventoryItem = {
+      ...item,
+      quantity: clamped,
+      updatedAt: new Date().toISOString(),
+    };
+    setPatchedItems((prev) => ({ ...prev, [item.id]: optimistic }));
+    setQtySaveState((prev) => ({ ...prev, [item.id]: "saving" }));
+
+    const prevTimer = qtyTimersRef.current.get(item.id);
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+
+    const timerId = window.setTimeout(async () => {
+      qtyTimersRef.current.delete(item.id);
+      try {
+        const updated = await requestJson<InventoryItem>(`/api/inventory/${item.id}`, "PATCH", {
+          quantity: clamped,
+        });
+        setPatchedItems((prev) => ({ ...prev, [updated.id]: updated }));
+        setQtySaveState((prev) => ({ ...prev, [item.id]: "saved" }));
+        const prevSavedTimer = qtySavedTimersRef.current.get(item.id);
+        if (prevSavedTimer !== undefined) window.clearTimeout(prevSavedTimer);
+        const clearId = window.setTimeout(() => {
+          qtySavedTimersRef.current.delete(item.id);
+          setQtySaveState((prev) => {
+            if (prev[item.id] !== "saved") return prev;
+            const copy = { ...prev };
+            delete copy[item.id];
+            return copy;
+          });
+        }, 1600);
+        qtySavedTimersRef.current.set(item.id, clearId);
+        startTransition(() => router.refresh());
+      } catch (caught) {
+        setPatchedItems((prev) => ({ ...prev, [item.id]: previousItem }));
+        setQtySaveState((prev) => {
+          const copy = { ...prev };
+          delete copy[item.id];
+          return copy;
+        });
+        setListError((caught as Error).message);
+      }
+    }, 260);
+    qtyTimersRef.current.set(item.id, timerId);
   }
 
   async function handleExportExcel() {
@@ -668,7 +833,7 @@ export function InventoryWorkspace({
                     <th className="inventory-col-photo">תמונה</th>
                     <th>שם פריט</th>
                     <th>מחיר עלות</th>
-                    <th>כמות</th>
+                    <th>כמות יחידות</th>
                     <th>שווי מלאי</th>
                     {(canEdit || canDelete) && <th className="inventory-col-actions">פעולות</th>}
                   </tr>
@@ -677,7 +842,6 @@ export function InventoryWorkspace({
                   {filteredItems.map((item) => {
                     const photoUrl = item.photo ? inventoryPhotoUrl(item.id, item.photo.id) : null;
                     const lineTotal = inventoryItemTotalAgorot(item);
-                    const isBusy = busyQtyId === item.id;
                     return (
                       <tr key={item.id}>
                         <td className="inventory-col-photo">
@@ -704,38 +868,29 @@ export function InventoryWorkspace({
                           </div>
                         </td>
                         <td className="inventory-num-cell">
-                          <bdi dir="ltr">{formatShekels(item.costPriceAgorot)}</bdi>
+                          {item.costPriceAgorot !== undefined ? (
+                            <bdi dir="ltr">{formatShekels(item.costPriceAgorot)}</bdi>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
                         <td>
                           <div className="inventory-qty-cell">
-                            {canEdit ? (
-                              <div className="inventory-inline-stepper" role="group" aria-label={`עדכון כמות עבור ${item.name}`}>
-                                <button
-                                  type="button"
-                                  aria-label={`הפחתת כמות ל־${item.name}`}
-                                  disabled={isBusy || item.quantity === 0}
-                                  onClick={() => adjustQuantity(item, -1)}
-                                >
-                                  <Minus size={14} />
-                                </button>
-                                <strong dir="ltr">{item.quantity.toLocaleString("he-IL")}</strong>
-                                <button
-                                  type="button"
-                                  aria-label={`הוספת כמות ל־${item.name}`}
-                                  disabled={isBusy}
-                                  onClick={() => adjustQuantity(item, 1)}
-                                >
-                                  <Plus size={14} />
-                                </button>
-                              </div>
-                            ) : (
-                              <strong dir="ltr">{item.quantity.toLocaleString("he-IL")}</strong>
-                            )}
+                            <InlineQuantityEditor
+                              item={item}
+                              canEdit={canEdit}
+                              saveState={qtySaveState[item.id]}
+                              onCommit={(nextQty) => commitInlineQuantity(item, nextQty)}
+                            />
                             {stockBadge(item.quantity)}
                           </div>
                         </td>
                         <td className="inventory-num-cell inventory-total-cell">
-                          <strong dir="ltr">{formatShekels(lineTotal)}</strong>
+                          {item.costPriceAgorot !== undefined ? (
+                            <strong dir="ltr">{formatShekels(lineTotal)}</strong>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
                         {(canEdit || canDelete) && (
                           <td className="inventory-col-actions">
@@ -795,7 +950,6 @@ export function InventoryWorkspace({
               {filteredItems.map((item) => {
                 const photoUrl = item.photo ? inventoryPhotoUrl(item.id, item.photo.id) : null;
                 const lineTotal = inventoryItemTotalAgorot(item);
-                const isBusy = busyQtyId === item.id;
                 return (
                   <article key={item.id} className="inventory-mobile-card">
                     <div className="inventory-mobile-top">
@@ -826,74 +980,63 @@ export function InventoryWorkspace({
                     <div className="inventory-mobile-metrics">
                       <div>
                         <span>מחיר עלות</span>
-                        <strong dir="ltr">{formatShekels(item.costPriceAgorot)}</strong>
+                        {item.costPriceAgorot !== undefined ? (
+                          <strong dir="ltr">{formatShekels(item.costPriceAgorot)}</strong>
+                        ) : (
+                          <strong className="muted">—</strong>
+                        )}
                       </div>
                       <div>
                         <span>שווי מלאי</span>
-                        <strong dir="ltr">{formatShekels(lineTotal)}</strong>
+                        {item.costPriceAgorot !== undefined ? (
+                          <strong dir="ltr">{formatShekels(lineTotal)}</strong>
+                        ) : (
+                          <strong className="muted">—</strong>
+                        )}
                       </div>
                     </div>
 
-                    <div className="inventory-mobile-footer">
-                      {canEdit ? (
-                        <div className="inventory-inline-stepper is-touch" role="group" aria-label={`עדכון כמות עבור ${item.name}`}>
-                          <button
-                            type="button"
-                            aria-label={`הפחתת כמות ל־${item.name}`}
-                            disabled={isBusy || item.quantity === 0}
-                            onClick={() => adjustQuantity(item, -1)}
-                          >
-                            <Minus size={16} />
-                          </button>
-                          <span className="inventory-stepper-val">
-                            <small>כמות</small>
-                            <strong dir="ltr">{item.quantity.toLocaleString("he-IL")}</strong>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`הוספת כמות ל־${item.name}`}
-                            disabled={isBusy}
-                            onClick={() => adjustQuantity(item, 1)}
-                          >
-                            <Plus size={16} />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="inventory-readonly-qty">
-                          כמות: <strong dir="ltr">{item.quantity.toLocaleString("he-IL")}</strong>
-                        </span>
-                      )}
-
-                      {(canEdit || canDelete) && (
-                        <div className="inventory-row-actions">
-                          {canEdit && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openEditModal(item)}
-                            >
-                              <Pencil size={14} aria-hidden /> עריכה
-                            </Button>
-                          )}
-                          {canDelete && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="delete-button"
-                              aria-label={`מחיקת ${item.name}`}
-                              onClick={() => {
-                                setDeleteError("");
-                                setDeleteTarget(item);
-                              }}
-                            >
-                              <Trash2 size={16} aria-hidden />
-                            </Button>
-                          )}
-                        </div>
-                      )}
+                    <div className="inventory-mobile-qty-bar">
+                      <span className="inventory-mobile-qty-label">כמות יחידות</span>
+                      <InlineQuantityEditor
+                        item={item}
+                        canEdit={canEdit}
+                        touch
+                        saveState={qtySaveState[item.id]}
+                        onCommit={(nextQty) => commitInlineQuantity(item, nextQty)}
+                      />
                     </div>
+
+                    {(canEdit || canDelete) && (
+                      <div className="inventory-mobile-footer">
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="inventory-mobile-edit-btn"
+                            onClick={() => openEditModal(item)}
+                          >
+                            <Pencil size={14} aria-hidden /> עריכת פרטים
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="delete-button"
+                            aria-label={`מחיקת ${item.name}`}
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleteTarget(item);
+                            }}
+                          >
+                            <Trash2 size={16} aria-hidden />
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -959,7 +1102,9 @@ export function InventoryWorkspace({
 
           <div className="inventory-form-row">
             <label className="field">
-              <span>מחיר עלות (₪)</span>
+              <span>
+                מחיר עלות (₪) <small className="muted">(לא חובה)</small>
+              </span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -968,13 +1113,12 @@ export function InventoryWorkspace({
                 step="0.01"
                 value={costText}
                 onChange={(e) => setCostText(e.target.value)}
-                placeholder="0.00"
-                required
+                placeholder="לא חובה"
               />
             </label>
 
             <div className="field">
-              <label htmlFor="inventory-qty-input">כמות</label>
+              <label htmlFor="inventory-qty-input">כמות יחידות</label>
               <div className="quote-qty-control">
                 <button
                   type="button"
@@ -986,7 +1130,7 @@ export function InventoryWorkspace({
                 </button>
                 <input
                   id="inventory-qty-input"
-                  aria-label="כמות"
+                  aria-label="כמות יחידות"
                   type="number"
                   inputMode="numeric"
                   dir="ltr"

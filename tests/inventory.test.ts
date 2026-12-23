@@ -109,10 +109,19 @@ test("inventory CRUD, photo storage, RBAC, and RTL Excel (.xlsx) generation work
     assert.equal(updated.photo?.id, created.photo.id);
 
     const second = await createInventoryItem(
-      { name: "צמיג 20x4.0", costPriceShekels: 120, quantity: 0 },
+      { name: "צמיג 20x4.0", quantity: 3 },
       undefined,
       admin,
     );
+    assert.equal(second.costPriceAgorot, undefined);
+
+    const clearedCost = await updateInventoryItem(
+      second.id,
+      { costPriceShekels: "" },
+      undefined,
+      admin,
+    );
+    assert.equal(clearedCost.costPriceAgorot, undefined);
 
     const all = await listInventoryItems();
     assert.equal(all.length, 2);
@@ -126,6 +135,7 @@ test("inventory CRUD, photo storage, RBAC, and RTL Excel (.xlsx) generation work
     assert.match(sheetXml, /מחיר עלות/);
     assert.match(sheetXml, /סוללה 48V 15Ah/);
     assert.match(sheetXml, /650\.5/);
+    assert.match(sheetXml, /—/);
     assert.match(sheetXml, /SUM\(D2:D3\)/);
     assert.match(sheetXml, /SUM\(E2:E3\)/);
 

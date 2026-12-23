@@ -95,7 +95,8 @@ export async function createInventoryItem(
     throw new AppError(403, "אין הרשאה להוסיף פריטים במלאי.");
   }
   const input = inventoryCreateInputSchema.parse(raw);
-  const costPriceAgorot = input.costPriceAgorot ?? input.costPriceShekels!;
+  const rawCost = input.costPriceAgorot !== undefined ? input.costPriceAgorot : input.costPriceShekels;
+  const costPriceAgorot = rawCost === null || rawCost === undefined ? undefined : rawCost;
 
   const uploadedPhoto = await storeIncomingPhoto(file, input.stagedPhoto, actor.id);
 
@@ -172,8 +173,12 @@ export async function updateInventoryItem(
         nextPhoto = undefined;
       }
 
-      const nextCost =
-        input.costPriceAgorot ?? input.costPriceShekels ?? current.costPriceAgorot;
+      let nextCost = current.costPriceAgorot;
+      if (input.costPriceAgorot !== undefined) {
+        nextCost = input.costPriceAgorot === null ? undefined : input.costPriceAgorot;
+      } else if (input.costPriceShekels !== undefined) {
+        nextCost = input.costPriceShekels === null ? undefined : input.costPriceShekels;
+      }
 
       const record: InventoryItem = stripUndefined(
         inventoryItemSchema.parse({

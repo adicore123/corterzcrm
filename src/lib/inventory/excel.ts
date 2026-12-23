@@ -128,7 +128,7 @@ export function buildInventoryExcelBuffer(items: readonly InventoryItem[]): Buff
     "#",
     "שם פריט",
     "מחיר עלות (₪)",
-    "כמות",
+    "כמות יחידות",
     "שווי מלאי (₪)",
     "תמונה",
     "עודכן לאחרונה",
@@ -146,17 +146,24 @@ export function buildInventoryExcelBuffer(items: readonly InventoryItem[]): Buff
 
   items.forEach((item, idx) => {
     const rowNum = idx + 2;
-    const costShekels = Number((item.costPriceAgorot / 100).toFixed(2));
-    const lineTotalShekels = Number(((item.costPriceAgorot * item.quantity) / 100).toFixed(2));
+    const hasCost = item.costPriceAgorot !== undefined;
+    const costShekels = hasCost ? Number((item.costPriceAgorot! / 100).toFixed(2)) : null;
+    const lineTotalShekels = hasCost
+      ? Number(((item.costPriceAgorot! * item.quantity) / 100).toFixed(2))
+      : null;
     totalQty += item.quantity;
-    totalValueShekels = Number((totalValueShekels + lineTotalShekels).toFixed(2));
+    if (lineTotalShekels !== null) {
+      totalValueShekels = Number((totalValueShekels + lineTotalShekels).toFixed(2));
+    }
 
     const cells = [
       numberCell(`A${rowNum}`, idx + 1, 2),
       textCell(`B${rowNum}`, item.name, 0),
-      numberCell(`C${rowNum}`, costShekels, 3),
+      costShekels !== null ? numberCell(`C${rowNum}`, costShekels, 3) : textCell(`C${rowNum}`, "—", 2),
       numberCell(`D${rowNum}`, item.quantity, 2),
-      formulaCell(`E${rowNum}`, `C${rowNum}*D${rowNum}`, lineTotalShekels, 3),
+      lineTotalShekels !== null
+        ? formulaCell(`E${rowNum}`, `C${rowNum}*D${rowNum}`, lineTotalShekels, 3)
+        : textCell(`E${rowNum}`, "—", 2),
       textCell(`F${rowNum}`, item.photo ? "כן" : "ללא", 2),
       textCell(`G${rowNum}`, formatDate(item.updatedAt, true), 0),
     ];
