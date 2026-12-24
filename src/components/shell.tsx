@@ -471,7 +471,7 @@ export function Shell({
         {
           label: "פריט חדש במלאי",
           desc: "הוספת פריט עם מחיר עלות, כמות ותמונה",
-          href: "/inventory?new=1",
+          href: "/inventory/new",
           icon: Boxes,
           tone: "green",
         },

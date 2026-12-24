@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { authorizedUser } from "@/lib/auth/page";
 import { canEditInventory, listInventoryItems } from "@/lib/inventory/service";
-import { usesBlobStorage } from "@/lib/json-db/blob-store";
 import { canDeleteItems } from "@/lib/validation/models";
 import { InventoryWorkspace } from "./inventory-workspace";
 
@@ -15,7 +15,9 @@ export default async function InventoryPage({
 }) {
   const user = await authorizedUser();
   const [items, query] = await Promise.all([listInventoryItems(), searchParams]);
-  const initialOpenNew = query.new === "1" && canEditInventory(user.role);
+  if (query.new === "1" && canEditInventory(user.role)) {
+    redirect("/inventory/new");
+  }
   const initialQuery = typeof query.q === "string" ? query.q : "";
   const initialStock =
     query.stock === "in" || query.stock === "low" || query.stock === "out"
@@ -27,8 +29,6 @@ export default async function InventoryPage({
       initialItems={items}
       canEdit={canEditInventory(user.role)}
       canDelete={canDeleteItems(user.role)}
-      cloudUploads={usesBlobStorage()}
-      initialOpenNew={initialOpenNew}
       initialQuery={initialQuery}
       initialStock={initialStock}
     />

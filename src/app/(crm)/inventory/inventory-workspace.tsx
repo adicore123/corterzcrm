@@ -3,25 +3,21 @@
 import {
   startTransition,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Boxes,
-  Camera,
   Check,
   FileSpreadsheet,
-  ImagePlus,
   Minus,
   Package,
   Pencil,
   Plus,
-  Save,
   Search,
   Trash2,
   Wallet,
@@ -31,31 +27,13 @@ import { Button } from "@/components/ui/button";
 import { DeletePasswordDialog } from "@/components/ui/delete-password-dialog";
 import { Modal } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import {
-  newRequestId,
-  requestJson,
-  stageBlobPhotosBatch,
-  uploadSinglePhotoRecord,
-  type StagedPhotoResult,
-} from "@/lib/client-api";
-import { ACCEPT_PHOTO_GALLERY, prepareClientImage } from "@/lib/client-photo";
+import { requestJson } from "@/lib/client-api";
 import {
   inventoryItemTotalAgorot,
   inventoryPhotoUrl,
   type InventoryItem,
 } from "@/lib/inventory/schema";
 import { formatDate } from "@/lib/presentation";
-
-const DIRECT_MULTIPART_FALLBACK_MAX_BYTES = 3.8 * 1024 * 1024;
-
-type PendingInventoryPhoto = {
-  id: string;
-  file: File;
-  previewUrl: string | null;
-  needsServerDecode?: boolean;
-  uploadStatus: "idle" | "uploading" | "uploaded";
-  stagedPromise?: Promise<StagedPhotoResult>;
-};
 
 const formatShekels = (agorot: number) => {
   const isWhole = agorot % 100 === 0;
@@ -196,41 +174,30 @@ export function InventoryWorkspace({
   initialItems,
   canEdit,
   canDelete,
-  cloudUploads,
-  initialOpenNew = false,
   initialQuery = "",
   initialStock = "all",
 }: {
   initialItems: InventoryItem[];
   canEdit: boolean;
   canDelete: boolean;
-  cloudUploads: boolean;
-  initialOpenNew?: boolean;
   initialQuery?: string;
   initialStock?: StockFilter;
 }) {
   const router = useRouter();
   const { addToast } = useToast();
-  const galleryInputId = useId();
-  const cameraInputId = useId();
 
-  // Optimistic local state overlays
-  const [addedItems, setAddedItems] = useState<InventoryItem[]>([]);
   const [patchedItems, setPatchedItems] = useState<Record<string, InventoryItem>>({});
   const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
 
   const liveItems = useMemo(() => {
-    const serverIds = new Set(initialItems.map((i) => i.id));
-    const fresh = addedItems.filter((i) => !serverIds.has(i.id));
-    return [...fresh, ...initialItems]
+    return initialItems
       .filter((i) => !deletedIds.has(i.id))
       .map((i) => {
         const local = patchedItems[i.id];
         return local && local.updatedAt >= i.updatedAt ? local : i;
       });
-  }, [initialItems, addedItems, patchedItems, deletedIds]);
+  }, [initialItems, patchedItems, deletedIds]);
 
-  // Filters & sorting
   const [stockFilter, setStockFilter] = useState<StockFilter>(initialStock);
   const [search, setSearch] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortMode>("updated");
@@ -307,23 +274,6 @@ export function InventoryWorkspace({
     return { units, valueAgorot };
   }, [filteredItems]);
 
-  // Form modal state (Create & Edit)
-  const [modalOpen, setModalOpen] = useState(initialOpenNew);
-  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
-  const [name, setName] = useState("");
-  const [costText, setCostText] = useState("");
-  const [quantity, setQuantity] = useState(1);
-  const [pendingPhoto, setPendingPhoto] = useState<PendingInventoryPhoto | null>(null);
-  const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
-  const [photoProcessing, setPhotoProcessing] = useState(false);
-  const [photoError, setPhotoError] = useState("");
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-  const createRequestIdRef = useRef("");
-  const objectUrlsRef = useRef<Set<string>>(new Set());
-  const photoSelectSeqRef = useRef(0);
-
   // Quick inline quantity updates (instant optimistic UI + debounced PATCH per item)
   const [qtySaveState, setQtySaveState] = useState<Record<string, "saving" | "saved">>({});
   const qtyTimersRef = useRef<Map<string, number>>(new Map());
@@ -343,249 +293,6 @@ export function InventoryWorkspace({
       for (const id of savedTimers.values()) window.clearTimeout(id);
     };
   }, []);
-
-  useEffect(() => {
-    const urls = objectUrlsRef.current;
-    return () => {
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
-    };
-  }, []);
-
-  function clearPendingPhoto() {
-    photoSelectSeqRef.current += 1;
-    setPendingPhoto((current) => {
-      if (current?.previewUrl) {
-        URL.revokeObjectURL(current.previewUrl);
-        objectUrlsRef.current.delete(current.previewUrl);
-      }
-      return null;
-    });
-    setPhotoError("");
-    setUploadProgress(null);
-  }
-
-  function openCreateModal() {
-    setEditingItem(null);
-    setName("");
-    setCostText("");
-    setQuantity(1);
-    clearPendingPhoto();
-    setRemoveExistingPhoto(false);
-    setFormError("");
-    createRequestIdRef.current = newRequestId();
-    setModalOpen(true);
-  }
-
-  function openEditModal(item: InventoryItem) {
-    setEditingItem(item);
-    setName(item.name);
-    setCostText(
-      item.costPriceAgorot !== undefined
-        ? String(Number((item.costPriceAgorot / 100).toFixed(2)))
-        : "",
-    );
-    setQuantity(item.quantity);
-    clearPendingPhoto();
-    setRemoveExistingPhoto(false);
-    setFormError("");
-    setModalOpen(true);
-  }
-
-  async function handleSelectPhoto(file: File, fromCamera: boolean) {
-    const seq = ++photoSelectSeqRef.current;
-    setPhotoProcessing(true);
-    setPhotoError("");
-    setFormError("");
-    try {
-      const prepared = await prepareClientImage(file, fromCamera);
-      if (seq !== photoSelectSeqRef.current) return;
-      if (!prepared) {
-        setPhotoError("לא ניתן היה לעבד את התמונה. יש לבחור תמונה תקינה עד 20 מ״ב.");
-        return;
-      }
-
-      const previewUrl = prepared.needsServerDecode ? null : URL.createObjectURL(prepared.file);
-      if (previewUrl) objectUrlsRef.current.add(previewUrl);
-
-      const photoId = newRequestId();
-      const nextItem: PendingInventoryPhoto = {
-        id: photoId,
-        file: prepared.file,
-        previewUrl,
-        needsServerDecode: prepared.needsServerDecode,
-        uploadStatus: cloudUploads ? "uploading" : "idle",
-      };
-
-      let resolveStaged: ((val: StagedPhotoResult) => void) | undefined;
-      let rejectStaged: ((err: unknown) => void) | undefined;
-
-      if (cloudUploads) {
-        nextItem.stagedPromise = new Promise<StagedPhotoResult>((resolve, reject) => {
-          resolveStaged = resolve;
-          rejectStaged = reject;
-        });
-        // Prevent unhandled rejection warning if background upload fails before submit
-        nextItem.stagedPromise.catch(() => undefined);
-      }
-
-      setPendingPhoto((prev) => {
-        if (prev?.previewUrl) {
-          URL.revokeObjectURL(prev.previewUrl);
-          objectUrlsRef.current.delete(prev.previewUrl);
-        }
-        return nextItem;
-      });
-      setRemoveExistingPhoto(false);
-
-      if (cloudUploads) {
-        void stageBlobPhotosBatch(
-          "inventory",
-          [{ id: photoId, file: prepared.file }],
-          undefined,
-          (_id, res) => {
-            resolveStaged?.(res);
-            setPendingPhoto((current) =>
-              current && current.id === photoId
-                ? { ...current, uploadStatus: "uploaded", stagedPromise: Promise.resolve(res) }
-                : current,
-            );
-          },
-        ).catch((err) => {
-          rejectStaged?.(err);
-          setPendingPhoto((current) =>
-            current && current.id === photoId
-              ? { ...current, uploadStatus: "idle", stagedPromise: undefined }
-              : current,
-          );
-        });
-      }
-    } catch {
-      if (seq === photoSelectSeqRef.current) {
-        setPhotoError("לא ניתן לקרוא את התמונה שנבחרה. נסו לבחור תמונה אחרת.");
-      }
-    } finally {
-      if (seq === photoSelectSeqRef.current) {
-        setPhotoProcessing(false);
-      }
-    }
-  }
-
-  const parsedCostNum = useMemo(() => {
-    const cleaned = costText.trim().replace(/,/g, "");
-    if (!cleaned) return null;
-    const n = Number(cleaned);
-    return Number.isFinite(n) && n >= 0 ? n : Number.NaN;
-  }, [costText]);
-
-  const draftTotalAgorot = useMemo(() => {
-    if (parsedCostNum === null || Number.isNaN(parsedCostNum) || !Number.isInteger(quantity) || quantity < 0) return null;
-    return Math.round(parsedCostNum * 100) * quantity;
-  }, [parsedCostNum, quantity]);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting || photoProcessing) return;
-    setFormError("");
-
-    const cleanName = name.trim();
-    if (!cleanName) {
-      setFormError("יש להזין שם פריט.");
-      return;
-    }
-    if (parsedCostNum !== null && Number.isNaN(parsedCostNum)) {
-      setFormError("יש להזין מחיר עלות תקין (0 ומעלה) או להשאיר ריק.");
-      return;
-    }
-    if (!Number.isInteger(quantity) || quantity < 0) {
-      setFormError("יש להזין כמות שלמה תקינה (0 ומעלה).");
-      return;
-    }
-
-    setSubmitting(true);
-    if (pendingPhoto) setUploadProgress(0);
-    try {
-      let stagedPhoto: StagedPhotoResult | undefined;
-      let useDirectMultipart = Boolean(pendingPhoto && !cloudUploads);
-
-      if (pendingPhoto && cloudUploads) {
-        try {
-          if (pendingPhoto.stagedPromise) {
-            stagedPhoto = await pendingPhoto.stagedPromise;
-            setUploadProgress(100);
-          } else {
-            const staged = await stageBlobPhotosBatch(
-              "inventory",
-              [{ id: pendingPhoto.id, file: pendingPhoto.file }],
-              (pct) => setUploadProgress(pct),
-            );
-            stagedPhoto = staged[0];
-          }
-        } catch (blobErr) {
-          // If direct client-to-Blob upload is blocked by a mobile carrier/proxy, gracefully fall back
-          // to same-origin multipart upload whenever the compressed photo fits under the serverless body limit.
-          if (pendingPhoto.file.size <= DIRECT_MULTIPART_FALLBACK_MAX_BYTES) {
-            useDirectMultipart = true;
-          } else {
-            throw blobErr;
-          }
-        }
-      }
-
-      const payload: Record<string, unknown> = {
-        name: cleanName,
-        quantity,
-      };
-      if (parsedCostNum !== null) {
-        payload.costPriceAgorot = Math.round(parsedCostNum * 100);
-      } else if (editingItem) {
-        payload.costPriceAgorot = null;
-      }
-      if (stagedPhoto) payload.stagedPhoto = stagedPhoto;
-      if (!editingItem) {
-        if (!createRequestIdRef.current) createRequestIdRef.current = newRequestId();
-        payload.requestId = createRequestIdRef.current;
-      } else if (removeExistingPhoto && !pendingPhoto) {
-        payload.removePhoto = true;
-      }
-
-      const endpoint = editingItem ? `/api/inventory/${editingItem.id}` : "/api/inventory";
-      const method = editingItem ? "PUT" : "POST";
-
-      let saved: InventoryItem;
-      if (pendingPhoto && useDirectMultipart) {
-        saved = await uploadSinglePhotoRecord<InventoryItem>(
-          endpoint,
-          method,
-          payload,
-          pendingPhoto.file,
-          (pct) => setUploadProgress(pct),
-        );
-      } else {
-        saved = await requestJson<InventoryItem>(endpoint, method, payload);
-      }
-
-      if (editingItem) {
-        setPatchedItems((prev) => ({ ...prev, [saved.id]: saved }));
-        addToast({ title: "הפריט עודכן בהצלחה.", variant: "success" });
-      } else {
-        setAddedItems((prev) => [saved, ...prev.filter((i) => i.id !== saved.id)]);
-        createRequestIdRef.current = "";
-        addToast({ title: `הפריט "${saved.name}" נוסף למלאי.`, variant: "success" });
-      }
-
-      clearPendingPhoto();
-      setModalOpen(false);
-      startTransition(() => router.refresh());
-    } catch (caught) {
-      const message = (caught as Error).message || "לא ניתן לשמור את הפריט. יש לנסות שוב.";
-      setFormError(message);
-      addToast({ title: "השמירה נכשלה", description: message, variant: "destructive" });
-    } finally {
-      setSubmitting(false);
-      setUploadProgress(null);
-    }
-  }
 
   function commitInlineQuantity(item: InventoryItem, nextQty: number) {
     if (!canEdit) return;
@@ -674,11 +381,6 @@ export function InventoryWorkspace({
     }
   }
 
-  const existingPhotoUrl =
-    editingItem?.photo && !removeExistingPhoto
-      ? inventoryPhotoUrl(editingItem.id, editingItem.photo.id)
-      : null;
-
   return (
     <div className="page-stack inventory-workspace">
       {/* HEADER + PRIMARY ACTIONS (NEW ITEM & EXCEL EXPORT) */}
@@ -704,9 +406,11 @@ export function InventoryWorkspace({
             <span>{exporting ? "מייצא…" : "ייצוא לאקסל"}</span>
           </Button>
           {canEdit && (
-            <Button type="button" onClick={openCreateModal}>
-              <Plus size={18} aria-hidden />
-              <span>פריט חדש</span>
+            <Button asChild>
+              <Link href="/inventory/new">
+                <Plus size={18} aria-hidden />
+                <span>פריט חדש</span>
+              </Link>
             </Button>
           )}
         </div>
@@ -912,14 +616,13 @@ export function InventoryWorkspace({
                           <td className="inventory-col-actions">
                             <div className="inventory-row-actions">
                               {canEdit && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openEditModal(item)}
-                                  aria-label={`עריכת ${item.name}`}
-                                >
-                                  <Pencil size={14} aria-hidden /> עריכה
+                                <Button asChild variant="outline" size="sm">
+                                  <Link
+                                    href={`/inventory/${item.id}/edit`}
+                                    aria-label={`עריכת ${item.name}`}
+                                  >
+                                    <Pencil size={14} aria-hidden /> עריכה
+                                  </Link>
                                 </Button>
                               )}
                               {canDelete && (
@@ -1027,13 +730,14 @@ export function InventoryWorkspace({
                       <div className="inventory-mobile-footer">
                         {canEdit && (
                           <Button
-                            type="button"
+                            asChild
                             variant="outline"
                             size="sm"
                             className="inventory-mobile-edit-btn"
-                            onClick={() => openEditModal(item)}
                           >
-                            <Pencil size={14} aria-hidden /> עריכת פרטים
+                            <Link href={`/inventory/${item.id}/edit`}>
+                              <Pencil size={14} aria-hidden /> עריכת פרטים
+                            </Link>
                           </Button>
                         )}
                         {canDelete && (
@@ -1082,258 +786,15 @@ export function InventoryWorkspace({
                 : "הוסיפו את הפריט הראשון עם מחיר עלות, כמות ותמונה."}
             </p>
             {canEdit && liveItems.length === 0 && (
-              <Button type="button" onClick={openCreateModal}>
-                <Plus size={17} aria-hidden /> פריט חדש
+              <Button asChild>
+                <Link href="/inventory/new">
+                  <Plus size={17} aria-hidden /> פריט חדש
+                </Link>
               </Button>
             )}
           </div>
         )}
       </section>
-
-      {/* CREATE / EDIT ITEM MODAL */}
-      <Modal
-        open={modalOpen}
-        onOpenChange={(next) => {
-          if (!submitting) {
-            setModalOpen(next);
-            if (!next) clearPendingPhoto();
-          }
-        }}
-        title={editingItem ? "עריכת פריט במלאי" : "פריט חדש במלאי"}
-        description="הזינו שם פריט, מחיר עלות, כמות ותמונה (כולל צילום ישיר מהמובייל)."
-      >
-        <form className="dialog-form inventory-form" onSubmit={handleSubmit} noValidate>
-          <label className="field">
-            <span>שם פריט</span>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="למשל: סוללה 48V 15Ah, צמיג 20×4.0, בקר MAX 2"
-              maxLength={160}
-              required
-              autoFocus
-            />
-          </label>
-
-          <div className="inventory-form-row">
-            <label className="field">
-              <span>
-                מחיר עלות (₪) <small className="muted">(לא חובה)</small>
-              </span>
-              <input
-                type="number"
-                inputMode="decimal"
-                dir="ltr"
-                min={0}
-                step="0.01"
-                value={costText}
-                onChange={(e) => setCostText(e.target.value)}
-                placeholder="לא חובה"
-              />
-            </label>
-
-            <div className="field">
-              <label htmlFor="inventory-qty-input">כמות יחידות</label>
-              <div className="quote-qty-control">
-                <button
-                  type="button"
-                  className="qty-step-btn"
-                  aria-label="הפחתת כמות"
-                  onClick={() => setQuantity((q) => Math.max(0, q - 1))}
-                >
-                  <Minus size={16} />
-                </button>
-                <input
-                  id="inventory-qty-input"
-                  aria-label="כמות יחידות"
-                  type="number"
-                  inputMode="numeric"
-                  dir="ltr"
-                  min={0}
-                  max={1_000_000}
-                  step={1}
-                  value={quantity}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    setQuantity(Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
-                  }}
-                  required
-                />
-                <button
-                  type="button"
-                  className="qty-step-btn"
-                  aria-label="הגדלת כמות"
-                  onClick={() => setQuantity((q) => q + 1)}
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* MOBILE-FIRST PHOTO UPLOAD FIELD */}
-          <div className="field">
-            <span>תמונת פריט (לא חובה)</span>
-            <div className="inventory-photo-uploader">
-              <div className="inventory-photo-buttons">
-                <div className="upload-option">
-                  <input
-                    id={cameraInputId}
-                    type="file"
-                    className="sr-only"
-                    accept="image/*"
-                    capture="environment"
-                    disabled={submitting}
-                    onChange={async (event) => {
-                      const input = event.currentTarget;
-                      const selected = Array.from(input.files ?? []);
-                      if (selected.length) await handleSelectPhoto(selected[0], true);
-                      input.value = "";
-                    }}
-                  />
-                  <label className="button button-outline inventory-photo-btn" htmlFor={cameraInputId}>
-                    <Camera size={17} aria-hidden />
-                    <span>צילום מהמובייל</span>
-                  </label>
-                </div>
-
-                <div className="upload-option">
-                  <input
-                    id={galleryInputId}
-                    type="file"
-                    className="sr-only"
-                    accept={ACCEPT_PHOTO_GALLERY}
-                    disabled={submitting}
-                    onChange={async (event) => {
-                      const input = event.currentTarget;
-                      const selected = Array.from(input.files ?? []);
-                      if (selected.length) await handleSelectPhoto(selected[0], false);
-                      input.value = "";
-                    }}
-                  />
-                  <label className="button button-outline inventory-photo-btn" htmlFor={galleryInputId}>
-                    <ImagePlus size={17} aria-hidden />
-                    <span>בחירה מהגלריה</span>
-                  </label>
-                </div>
-              </div>
-
-              <small className="muted" style={{ fontSize: "0.78rem" }}>
-                תומך בצילום ישיר וב־HEIC מ־iPhone ו־Samsung · דחיסה אוטומטית (עד 20 מ״ב)
-              </small>
-
-              {photoProcessing && (
-                <p className="muted" role="status" style={{ fontSize: "0.82rem" }}>
-                  מעבד ודוחס תמונה…
-                </p>
-              )}
-              {photoError && (
-                <p className="error-message" role="alert">
-                  {photoError}
-                </p>
-              )}
-
-              {(pendingPhoto || existingPhotoUrl) && (
-                <div className="inventory-photo-preview-card">
-                  {pendingPhoto?.previewUrl || existingPhotoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={pendingPhoto?.previewUrl || existingPhotoUrl || ""}
-                      alt="תצוגה מקדימה של תמונת הפריט"
-                      className="inventory-photo-preview-img"
-                    />
-                  ) : (
-                    <span className="inventory-heic-chip">
-                      {pendingPhoto?.uploadStatus === "uploaded"
-                        ? "HEIC · מוכן ✓"
-                        : pendingPhoto?.uploadStatus === "uploading"
-                          ? "HEIC · מעלה…"
-                          : "HEIC · יומר בשמירה"}
-                    </span>
-                  )}
-                  <div className="inventory-photo-preview-meta">
-                    <strong>
-                      {pendingPhoto ? pendingPhoto.file.name : editingItem?.photo?.name || "תמונה שמורה"}
-                    </strong>
-                    <small className="muted">
-                      {pendingPhoto
-                        ? pendingPhoto.uploadStatus === "uploading"
-                          ? "מעלה תמונה ברקע…"
-                          : pendingPhoto.uploadStatus === "uploaded"
-                            ? "הועלה ומוכן לשמירה ✓"
-                            : pendingPhoto.needsServerDecode
-                              ? "יומר ויישמר אוטומטית"
-                              : "מוכן לשמירה"
-                        : "תמונה קיימת בפריט"}
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    className="inventory-photo-clear"
-                    aria-label="הסרת תמונה"
-                    disabled={submitting}
-                    onClick={() => {
-                      if (pendingPhoto) {
-                        clearPendingPhoto();
-                      } else {
-                        setRemoveExistingPhoto(true);
-                      }
-                    }}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              )}
-
-              {uploadProgress !== null && (
-                <div className="upload-progress" role="status" aria-live="polite">
-                  <span>מעלה תמונה…</span>
-                  <progress value={uploadProgress} max={100} />
-                  <span dir="ltr">{uploadProgress}%</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {draftTotalAgorot !== null && (
-            <div className="inventory-draft-total">
-              <span>שווי מלאי לפריט זה</span>
-              <strong dir="ltr">{formatShekels(draftTotalAgorot)}</strong>
-            </div>
-          )}
-
-          {formError && (
-            <p role="alert" className="error-message">
-              {formError}
-            </p>
-          )}
-
-          <div className="dialog-actions">
-            <Button type="submit" disabled={submitting || photoProcessing}>
-              <Save size={16} aria-hidden />
-              <span>
-                {submitting
-                  ? "שומר…"
-                  : editingItem
-                    ? "שמירת שינויים"
-                    : "שמירת פריט חדש"}
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={submitting}
-              onClick={() => {
-                clearPendingPhoto();
-                setModalOpen(false);
-              }}
-            >
-              ביטול
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       {/* PHOTO LIGHTBOX MODAL */}
       <Modal
