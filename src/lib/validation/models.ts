@@ -213,6 +213,7 @@ export const ordersPhoneSchema = z.string().transform(sanitizePhoneInput)
 export const agentInviteTokenSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{6,64}$/, "קוד קישור ההרשמה אינו תקין.");
 export const assistantPortalTokenSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{16,96}$/, "טוקן פורטל הסוכן אינו תקין.");
 export const assistantPinSchema = z.string().trim().min(4, "סיסמת הפורטל חייבת לכלול לפחות 4 תווים.").max(32, "סיסמת הפורטל ארוכה מדי.");
+export const readonlyApiKeySchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{24,128}$/, "מפתח ה-API אינו תקין.");
 export const systemSettingsSchema = z.object({
   deletePasswordHash: z.string().regex(/^[a-f0-9]{32}:[a-f0-9]{128}$/).optional(),
   pickupAddress: pickupAddressSchema.optional(),
@@ -220,6 +221,7 @@ export const systemSettingsSchema = z.object({
   agentInviteToken: agentInviteTokenSchema.optional(),
   assistantPortalToken: assistantPortalTokenSchema.optional(),
   assistantPinHash: z.string().regex(/^[a-f0-9]{32}:[a-f0-9]{128}$/).optional(),
+  readonlyApiKey: readonlyApiKeySchema.optional(),
   updatedAt: date.optional(),
 });
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;

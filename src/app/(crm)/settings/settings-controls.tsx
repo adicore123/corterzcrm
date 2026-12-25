@@ -53,6 +53,7 @@ const actionLabels: Record<string, string> = {
   "password-reset": "איפוס סיסמה",
   "assistant-portal-token-rotate": "רענון קישור צ'אט סוכן AI",
   "assistant-pin-change": "שינוי סיסמת צ'אט סוכן AI",
+  "readonly-api-key-rotate": "רענון מפתח Read-Only API",
   "password-change": "שינוי סיסמה",
   "delete-password-change": "שינוי סיסמת מחיקה",
   "business-settings-change": "עדכון פרטי העסק",
@@ -128,8 +129,8 @@ function backupTimestamp(id: string) {
   return id.slice(0, 10) + "T" + id.slice(11, 19).replace(/-/g, ":") + "." + id.slice(20, 23) + "Z";
 }
 
-export function AdminSettings({ users, self, backups, activity = [], cloud, hasCustomDeletePassword = false, pickupAddress, ordersWhatsappPhone = "+972 52-611-1443", agentInviteCode = "", assistantPortalToken = "", hasCustomAssistantPin = false }: {
-  users: PublicUser[]; self: string; backups: string[]; activity?: Activity[]; cloud: boolean; hasCustomDeletePassword?: boolean; pickupAddress: string; ordersWhatsappPhone?: string; agentInviteCode?: string; assistantPortalToken?: string; hasCustomAssistantPin?: boolean;
+export function AdminSettings({ users, self, backups, activity = [], cloud, hasCustomDeletePassword = false, pickupAddress, ordersWhatsappPhone = "+972 52-611-1443", agentInviteCode = "", assistantPortalToken = "", hasCustomAssistantPin = false, readonlyApiKey = "" }: {
+  users: PublicUser[]; self: string; backups: string[]; activity?: Activity[]; cloud: boolean; hasCustomDeletePassword?: boolean; pickupAddress: string; ordersWhatsappPhone?: string; agentInviteCode?: string; assistantPortalToken?: string; hasCustomAssistantPin?: boolean; readonlyApiKey?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -137,6 +138,9 @@ export function AdminSettings({ users, self, backups, activity = [], cloud, hasC
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [portalToken, setPortalToken] = useState(assistantPortalToken);
   const [copiedPortal, setCopiedPortal] = useState(false);
+  const [roApiKey, setRoApiKey] = useState(readonlyApiKey);
+  const [copiedApiKey, setCopiedApiKey] = useState(false);
+  const [copiedCurl, setCopiedCurl] = useState(false);
   const [assistantPinOpen, setAssistantPinOpen] = useState(false);
   const [assistantPinError, setAssistantPinError] = useState("");
   const [deletePwdOpen, setDeletePwdOpen] = useState(false);
@@ -582,6 +586,74 @@ export function AdminSettings({ users, self, backups, activity = [], cloud, hasC
                 }
               }}>
                 <RefreshCw size={15} /> {action === "rotate-assistant" ? "מרענן…" : "רענון קישור"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+    <section className="card detail-card">
+      <div className="section-heading">
+        <h2><span className="section-icon"><KeyRound size={18} /></span>API לקריאה בלבד (Read-Only Database API)</h2>
+      </div>
+      <p className="muted">
+        ממשק JSON מאובטח לקריאה בלבד (GET) עם אותם נתונים שחשופים לסוכן החכם: תקלות ופתיחת הגבלה, מלאי וכמויות (ללא מחירי עלות) וקטלוג דגמים (ללא הערות פנימיות).
+      </p>
+      {roApiKey && (
+        <div className="agent-invite-box" style={{ display: "grid", gap: "10px", padding: "14px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface-muted, rgba(0,0,0,0.02))", marginTop: "12px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Lock size={15} aria-hidden /> מפתח API (Bearer Token)</strong>
+              <p className="muted" style={{ margin: "2px 0 0", wordBreak: "break-all" }}>
+                <bdi dir="ltr">{roApiKey.slice(0, 12)}••••••••••••{roApiKey.slice(-4)}</bdi>
+              </p>
+              <p className="muted" style={{ margin: "4px 0 0", fontSize: "12px" }}>
+                נתיבים: <bdi dir="ltr">/api/readonly/all</bdi> · <bdi dir="ltr">/api/readonly/faults</bdi> · <bdi dir="ltr">/api/readonly/inventory</bdi> · <bdi dir="ltr">/api/readonly/models</bdi>
+              </p>
+            </div>
+            <div className="detail-actions">
+              <Button type="button" variant="soft" size="sm" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(roApiKey);
+                  setCopiedApiKey(true);
+                  setNotice("מפתח ה-Read-Only API הועתק ללוח.");
+                  window.setTimeout(() => setCopiedApiKey(false), 2200);
+                } catch {
+                  setNotice(roApiKey);
+                }
+              }}>
+                {copiedApiKey ? <Check size={15} /> : <Copy size={15} />} {copiedApiKey ? "המפתח הועתק" : "העתקת מפתח API"}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={async () => {
+                const url = new URL("/api/readonly/all", window.location.origin).toString();
+                const cmd = `curl -H "Authorization: Bearer ${roApiKey}" "${url}"`;
+                try {
+                  await navigator.clipboard.writeText(cmd);
+                  setCopiedCurl(true);
+                  setNotice("פקודת curl לדוגמה הועתקה ללוח.");
+                  window.setTimeout(() => setCopiedCurl(false), 2200);
+                } catch {
+                  setNotice(cmd);
+                }
+              }}>
+                {copiedCurl ? <Check size={15} /> : <Copy size={15} />} {copiedCurl ? "הועתק" : "העתקת דוגמת curl"}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" disabled={Boolean(action)} onClick={async () => {
+                setAction("rotate-readonly-key");
+                setError("");
+                setNotice("");
+                try {
+                  const res = await requestJson<{ apiKey: string }>("/api/readonly/settings", "PATCH", { action: "rotate-key" });
+                  setRoApiKey(res.apiKey);
+                  setNotice("מפתח ה-Read-Only API רוענן. המפתח הישן בוטל מיידית.");
+                  router.refresh();
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setAction("");
+                }
+              }}>
+                <RefreshCw size={15} /> {action === "rotate-readonly-key" ? "מרענן…" : "רענון מפתח"}
               </Button>
             </div>
           </div>
