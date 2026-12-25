@@ -126,9 +126,9 @@ const GREETING_PATTERN =
   /^(היי|הי|שלום|אהלן|בוקר\s*טוב|ערב\s*טוב|מה\s*קורה|מה\s*נשמע|עזרה|help|hi|hello)[!?.?\s]*$/i;
 
 const FAULT_INTENT_PATTERN =
-  /(תקל|קוד|שגיא|פתיחת?\s*הגבל|פותח.*הגבל|לפתוח.*הגבל|הוראות\s*פתיח|איפוס|מהבהב|לא\s*עובד|לא\s*נוסע|לא\s*נדלק|סרטון|אבחון|בעי)/i;
+  /(תקל|קוד|שגיא|פתיח|פותח|לפתוח|הגבל|מהירות|ביטול\s*הגבל|להוריד\s*הגבל|איפוס|מהבהב|לא\s*עובד|לא\s*נוסע|לא\s*נדלק|סרטון|אבחון|בעי)/i;
 
-const UNLOCK_INTENT_PATTERN = /(פתיחת?\s*הגבל|פותח.*הגבל|לפתוח.*הגבל|הוראות\s*פתיח|מהירות)/i;
+const UNLOCK_INTENT_PATTERN = /(פתיח|פותח|לפתוח|הגבל|מהירות|ביטול\s*הגבל|להוריד\s*הגבל)/i;
 
 const INVENTORY_INTENT_PATTERN =
   /(מלאי|יחידות|כמה\s*יש|נשאר|אזל|מחסן|חלקי\s*חילוף|פריטים?\s*במלאי|זמין\s*במלאי|זמינות)/i;
@@ -280,10 +280,10 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
 
   if (output.guides.length === 1) {
     const g = output.guides[0];
-    lines.push(`מצאתי את מדריך התקלות עבור **${g.model}** (${g.device}):`);
+    lines.push(`מצאתי את מדריך התקלות עבור ${g.model} (${g.device}):`);
     if (g.summary) lines.push(g.summary);
     if (focusUnlock && g.unlockInstructions) {
-      lines.push(`\nהוראות פתיחת הגבלה:\n${g.unlockInstructions}`);
+      lines.push(`\nהוראות פתיחת הגבלה — ${g.model}:\n${g.unlockInstructions}`);
     } else if (g.commonFaults.length > 0) {
       lines.push(`\nנמצאו ${g.commonFaults.length} תקלות רלוונטיות (מוצגות בפירוט בכרטיסייה למטה):`);
       for (const f of g.commonFaults.slice(0, 5)) {
@@ -298,10 +298,20 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
       lines.push(`\nהוראות פתיחת הגבלה:\n${g.unlockInstructions}`);
     }
   } else {
-    lines.push(`מצאתי ${output.totalMatches} מדריכי תקלות מתאימים במאגר:`);
-    for (const g of output.guides.slice(0, 6)) {
-      const unlockNote = focusUnlock && g.unlockInstructions ? ` · כולל הוראות פתיחת הגבלה` : "";
-      lines.push(`• ${g.model} (${g.device}) — ${g.commonFaults.length} תקלות${unlockNote}`);
+    const unlockGuides = focusUnlock
+      ? output.guides.filter((g) => Boolean(g.unlockInstructions.trim()))
+      : [];
+    if (focusUnlock && unlockGuides.length > 0) {
+      lines.push(`מצאתי הוראות פתיחת הגבלה עבור ${unlockGuides.length} דגמים מתאימים:`);
+      for (const g of unlockGuides.slice(0, 3)) {
+        lines.push(`\n${g.model} (${g.device}):\n${g.unlockInstructions}`);
+      }
+    } else {
+      lines.push(`מצאתי ${output.totalMatches} מדריכי תקלות מתאימים במאגר:`);
+      for (const g of output.guides.slice(0, 6)) {
+        const unlockNote = g.unlockInstructions ? ` · כולל הוראות פתיחת הגבלה` : "";
+        lines.push(`• ${g.model} (${g.device}) — ${g.commonFaults.length} תקלות${unlockNote}`);
+      }
     }
   }
 

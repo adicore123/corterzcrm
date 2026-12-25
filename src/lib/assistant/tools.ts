@@ -84,11 +84,105 @@ function normalizeText(value: string): string {
   return value.trim().toLocaleLowerCase("he");
 }
 
-function tokenize(value?: string): string[] {
+const HEBREW_MODEL_ALIASES: Record<string, string[]> = {
+  מקס: ["max"],
+  מאקס: ["max"],
+  אקס: ["x"],
+  איקס: ["x"],
+  איקסמקס: ["xmax"],
+  אקסמקס: ["xmax"],
+  גימקס: ["gmax"],
+  גמקס: ["gmax"],
+  נאקס: ["nux"],
+  נוקס: ["nux"],
+  אימוב: ["emove"],
+  אמוב: ["emove"],
+  מיה: ["mia"],
+  מיאה: ["mia"],
+  שארק: ["shark"],
+  מאסטר: ["master"],
+  מסטר: ["master"],
+  פרו: ["pro"],
+  אקו: ["eco"],
+  אקסטרים: ["xtreme"],
+  טנק: ["tank"],
+  ספוט: ["spot"],
+  ספורט: ["sport"],
+  אראס: ["rs"],
+  פלוס: ["+", "plus"],
+  פרימיום: ["premium"],
+  פרמיום: ["premium"],
+  גנרל: ["general"],
+  אול: ["all"],
+  סטאר: ["star"],
+  קופר: ["copper"],
+  סופרה: ["supra"],
+  בלאק: ["black"],
+  בלק: ["black"],
+  ממבה: ["mamba"],
+  קורטז: ["cortez"],
+  גי: ["g"],
+  ג: ["g"],
+  איי: ["a"],
+  אי: ["a"],
+};
+
+function expandSingleToken(raw: string): string[] {
+  const clean = normalizeText(raw).replace(/['"״׳]/g, "");
+  if (!clean) return [];
+  const variants = new Set<string>([clean]);
+
+  // Direct alias lookup
+  const direct = HEBREW_MODEL_ALIASES[clean];
+  if (direct) {
+    for (const v of direct) variants.add(v);
+  }
+
+  // Strip common Hebrew preposition prefixes (ב/ל/מ/ה/ו/ש/כ), e.g. "במקס" -> "מקס" -> "max"
+  if (/^[בלמהושכ][\u0590-\u05ff]{2,}$/.test(clean)) {
+    const stripped = clean.slice(1);
+    variants.add(stripped);
+    const strippedAlias = HEBREW_MODEL_ALIASES[stripped];
+    if (strippedAlias) {
+      for (const v of strippedAlias) variants.add(v);
+    }
+  }
+
+  // Split combined alphanumeric tokens like "max6" or "10x" or "מקס6"
+  const splitAlphaNum = clean.match(/^([^\d]+)(\d+)$/) ?? clean.match(/^(\d+)([^\d]+)$/);
+  if (splitAlphaNum) {
+    const [, p1, p2] = splitAlphaNum;
+    if (p1 && p2) {
+      for (const sub of [p1, p2]) {
+        for (const v of expandSingleToken(sub)) variants.add(v);
+      }
+    }
+  }
+
+  return [...variants];
+}
+
+function tokenizeExpanded(value?: string): string[][] {
   if (!value) return [];
-  return normalizeText(value)
+  const rawTokens = normalizeText(value)
     .split(/[\s,./_-]+/)
     .filter((t) => t.length >= 1);
+  return rawTokens.map(expandSingleToken).filter((group) => group.length > 0);
+}
+
+function matchesTokenGroup(haystack: string, group: string[]): boolean {
+  return group.some((variant) => {
+    // For single digits like "6", avoid matching "36" or "16" when a cleaner boundary exists
+    if (/^\d+$/.test(variant)) {
+      const re = new RegExp(`(^|[^0-9])${variant}([^0-9]|$)`);
+      return re.test(haystack);
+    }
+    return haystack.includes(variant);
+  });
+}
+
+function matchedModelOrFull(groups: string[][], haystack: string): boolean {
+  return groups.every((group) => matchesTokenGroup(haystack, group));
 }
 
 function buildFaultPhotos(guide: FaultGuide, modelsById: Map<string, CatalogModel>, modelsByName: Map<string, CatalogModel>): AssistantPhoto[] {
@@ -134,8 +228,8 @@ export async function runSearchFaultGuides(input: {
   const modelsById = new Map(models.map((m) => [m.id, m]));
   const modelsByName = new Map(models.map((m) => [normalizeText(m.name), m]));
 
-  const queryTokens = tokenize(input.query);
-  const modelTokens = tokenize(input.modelName);
+  const queryGroups = tokenizeExpanded(input.query);
+  const modelGroups = tokenizeExpanded(input.modelName);
   const codeNeedle = normalizeText(input.errorCode ?? "");
 
   const scored = guides
@@ -150,11 +244,10 @@ export async function runSearchFaultGuides(input: {
         .join(" ");
       const fullBlob = `${modelNorm} ${deviceNorm} ${summaryNorm} ${unlockNorm} ${faultsBlob}`;
 
-      if (modelTokens.length > 0) {
-        const allModelMatch = modelTokens.every((t) => modelNorm.includes(t));
-        const anyModelMatch = modelTokens.some((t) => modelNorm.includes(t));
-        if (allModelMatch) score += 20;
-        else if (anyModelMatch) score += 8;
+      if (modelGroups.length > 0) {
+        const matchedCount = modelGroups.filter((g) => matchesTokenGroup(modelNorm, g)).length;
+        if (matchedCount === modelGroups.length) score += 30;
+        else if (matchedCount > 0) score += matchedCount * 10;
         else return { guide, score: -1 };
       }
 
@@ -167,33 +260,45 @@ export async function runSearchFaultGuides(input: {
         else return { guide, score: -1 };
       }
 
-      if (queryTokens.length > 0) {
-        let matchedTokens = 0;
-        for (const token of queryTokens) {
-          if (modelNorm.includes(token)) {
-            score += 8;
-            matchedTokens++;
-          } else if (faultsBlob.includes(token)) {
+      if (queryGroups.length > 0) {
+        let matchedGroups = 0;
+        let modelMatchedGroups = 0;
+        for (const group of queryGroups) {
+          if (matchesTokenGroup(modelNorm, group)) {
+            score += 12;
+            matchedGroups++;
+            modelMatchedGroups++;
+          } else if (matchesTokenGroup(faultsBlob, group)) {
             score += 6;
-            matchedTokens++;
-          } else if (fullBlob.includes(token)) {
+            matchedGroups++;
+          } else if (matchesTokenGroup(fullBlob, group)) {
             score += 3;
-            matchedTokens++;
+            matchedGroups++;
           }
         }
-        if (matchedTokens === 0) return { guide, score: -1 };
+        if (modelMatchedGroups === queryGroups.length) {
+          score += 25;
+        }
+        if (matchedGroups === 0) return { guide, score: -1 };
       }
 
-      if (queryTokens.length === 0 && modelTokens.length === 0 && !codeNeedle) {
+      if (queryGroups.length === 0 && modelGroups.length === 0 && !codeNeedle) {
         score = 1;
       }
 
-      return { guide, score };
+      return {
+        guide,
+        score,
+        allQueryMatched: queryGroups.length > 0 && matchedModelOrFull(queryGroups, fullBlob),
+      };
     })
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.guide.model.localeCompare(b.guide.model, "he"));
 
-  const hits: FaultGuideSearchHit[] = scored.slice(0, 6).map(({ guide }) => {
+  const hasExactAllMatch = scored.some((entry) => entry.allQueryMatched);
+  const refined = hasExactAllMatch ? scored.filter((entry) => entry.allQueryMatched) : scored;
+
+  const hits: FaultGuideSearchHit[] = refined.slice(0, 6).map(({ guide }) => {
     const filteredFaults = codeNeedle
       ? guide.commonFaults.filter(
           (f) =>
@@ -218,7 +323,7 @@ export async function runSearchFaultGuides(input: {
   });
 
   return {
-    totalMatches: scored.length,
+    totalMatches: refined.length,
     guides: hits,
   };
 }
@@ -248,7 +353,7 @@ export async function runSearchCatalogModels(input: {
   device?: string;
 }): Promise<CatalogModelSearchOutput> {
   const models = await readCollection("models");
-  const queryTokens = tokenize(input.query);
+  const queryGroups = tokenizeExpanded(input.query);
   const deviceFilter = normalizeText(input.device ?? "");
 
   const filtered = models
@@ -256,7 +361,7 @@ export async function runSearchCatalogModels(input: {
       if (deviceFilter && normalizeText(model.device) !== deviceFilter) {
         return false;
       }
-      if (queryTokens.length === 0) return true;
+      if (queryGroups.length === 0) return true;
       const hay = normalizeText(
         [
           model.name,
@@ -266,7 +371,7 @@ export async function runSearchCatalogModels(input: {
           ...(model.specs ?? []).map((s) => `${s.label} ${s.value}`),
         ].join(" "),
       );
-      return queryTokens.every((t) => hay.includes(t));
+      return queryGroups.every((group) => matchesTokenGroup(hay, group));
     })
     .sort((a, b) => a.name.localeCompare(b.name, "he"));
 

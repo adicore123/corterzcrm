@@ -224,6 +224,51 @@ test("assistant portal auth, PIN 5252, token/PIN rotation invalidation, safe too
     assert.ok(streamBody.includes("searchFaultGuides"));
     assert.ok(streamBody.includes("E07"));
     assert.ok(streamBody.includes(`/api/assistant/media/faults/${faultId}/${faultPhotoId}`));
+
+    // 9. Hebrew transliteration + prefix stripping ("במקס 6" -> "CORTEZ MAX 6 PREMIUM 2027") & unlock instructions
+    const curFaults = await readCollection("faults");
+    await writeCollection("faults", [
+      ...curFaults,
+      {
+        id: randomUUID(),
+        device: "אופניים חשמליים",
+        model: "CORTEZ MAX 2 2027",
+        summary: "מדריך מקס 2",
+        unlockInstructions: "הוראות אחרות למקס 2",
+        commonFaults: [],
+        videoLinks: [],
+        notes: "",
+        photos: [],
+        attachments: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: randomUUID(),
+        device: "אופניים חשמליים",
+        model: "CORTEZ MAX 6 PREMIUM 2027",
+        summary: "מדריך מקס 6 פרימיום",
+        unlockInstructions: "לוחצים על כפתור M והדק גז יחד למשך 7 שניות עד שמופיע P08 ומשנים ל-100.",
+        commonFaults: [],
+        videoLinks: [],
+        notes: "",
+        photos: [],
+        attachments: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const max6UnlockReply = await runLocalAssistant([
+      { id: "m5", role: "user", parts: [{ type: "text", text: "איך פותחים הגבלה במקס 6?" }] },
+    ]);
+    assert.equal(max6UnlockReply.toolCalls[0]?.toolName, "searchFaultGuides");
+    if (max6UnlockReply.toolCalls[0]?.toolName === "searchFaultGuides") {
+      assert.equal(max6UnlockReply.toolCalls[0].output.totalMatches, 1);
+      assert.equal(max6UnlockReply.toolCalls[0].output.guides[0]?.model, "CORTEZ MAX 6 PREMIUM 2027");
+    }
+    assert.ok(max6UnlockReply.text.includes("P08"));
+    assert.ok(max6UnlockReply.text.includes("7 שניות"));
   } finally {
     if (prevDir === undefined) delete process.env.CORTEZ_STORAGE_DIR;
     else process.env.CORTEZ_STORAGE_DIR = prevDir;

@@ -116,6 +116,13 @@ function FaultCards({
 
           <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
 
+          {guide.unlockInstructions && (
+            <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-slate-800">
+              <p className="font-bold text-sky-900">הוראות פתיחת הגבלה</p>
+              <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.unlockInstructions}</p>
+            </div>
+          )}
+
           {guide.commonFaults.length > 0 && (
             <div className="mt-3 grid gap-2">
               {guide.commonFaults.slice(0, 6).map((fault) => {
