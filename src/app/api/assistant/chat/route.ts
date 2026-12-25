@@ -10,6 +10,7 @@ import {
 import { NextRequest } from "next/server";
 import { getClientIp, safeApiErrorResponse, verifySameOrigin } from "@/lib/api-guard";
 import { ASSISTANT_SESSION_COOKIE, verifyAssistantSessionCookie } from "@/lib/assistant/auth";
+import { createLocalAssistantStream } from "@/lib/assistant/local-engine";
 import { ASSISTANT_SYSTEM_PROMPT, assistantTools } from "@/lib/assistant/tools";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { AppError } from "@/lib/errors";
@@ -19,6 +20,13 @@ export const maxDuration = 60;
 
 const DEFAULT_ASSISTANT_MODEL = "google/gemini-3.8-flash";
 const MAX_HISTORY_MESSAGES = 24;
+
+function shouldUseAiGateway(): boolean {
+  return Boolean(
+    process.env.AI_GATEWAY_API_KEY?.trim() ||
+      process.env.CORTEZ_USE_AI_GATEWAY?.trim() === "1",
+  );
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,8 +52,16 @@ export async function POST(request: NextRequest) {
     }
 
     const recentMessages = (body.messages as UIMessage[]).slice(-MAX_HISTORY_MESSAGES);
-    const modelId = process.env.CORTEZ_ASSISTANT_MODEL?.trim() || DEFAULT_ASSISTANT_MODEL;
 
+    // Zero-config smart Cortez engine works immediately with zero external billing/API keys.
+    // Automatically upgrades to Vercel AI Gateway LLM when AI_GATEWAY_API_KEY or CORTEZ_USE_AI_GATEWAY=1 is configured.
+    if (!shouldUseAiGateway()) {
+      return createUIMessageStreamResponse({
+        stream: createLocalAssistantStream(recentMessages),
+      });
+    }
+
+    const modelId = process.env.CORTEZ_ASSISTANT_MODEL?.trim() || DEFAULT_ASSISTANT_MODEL;
     const result = streamText({
       model: gateway(modelId),
       system: ASSISTANT_SYSTEM_PROMPT,

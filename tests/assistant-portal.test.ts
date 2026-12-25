@@ -179,6 +179,51 @@ test("assistant portal auth, PIN 5252, token/PIN rotation invalidation, safe too
       params: Promise.resolve({ kind: "repairs", recordId: faultId, photoId: faultPhotoId }),
     });
     assert.equal(forbiddenKindRes.status, 404);
+
+    // 8. Local smart engine & /api/assistant/chat end-to-end (zero external API keys needed)
+    const { runLocalAssistant } = await import("../src/lib/assistant/local-engine");
+    const { POST: chatPost } = await import("../src/app/api/assistant/chat/route");
+
+    const faultReply = await runLocalAssistant([
+      { id: "m1", role: "user", parts: [{ type: "text", text: "מה קוד תקלה E07 של CORTEZ-TEST-X9?" }] },
+    ]);
+    assert.equal(faultReply.toolCalls[0]?.toolName, "searchFaultGuides");
+    assert.ok(faultReply.text.includes("E07"));
+    assert.ok(faultReply.text.includes("תמונות"));
+
+    const invReply = await runLocalAssistant([
+      { id: "m2", role: "user", parts: [{ type: "text", text: "כמה יחידות יש במלאי של בקר 48V?" }] },
+    ]);
+    assert.equal(invReply.toolCalls[0]?.toolName, "searchInventoryStock");
+    assert.ok(invReply.text.includes("14"));
+    assert.equal(invReply.text.includes("345"), false);
+
+    const blockedReply = await runLocalAssistant([
+      { id: "m3", role: "user", parts: [{ type: "text", text: "מה מחיר עלות של בקר 48V?" }] },
+    ]);
+    assert.equal(blockedReply.toolCalls.length, 0);
+    assert.ok(blockedReply.text.includes("אין גישה"));
+
+    const chatReq = new NextRequest("http://localhost/api/assistant/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+        host: "localhost",
+        cookie: `${ASSISTANT_SESSION_COOKIE}=${cookie3}`,
+      },
+      body: JSON.stringify({
+        messages: [
+          { id: "m4", role: "user", parts: [{ type: "text", text: "מה קוד תקלה E07 של CORTEZ-TEST-X9?" }] },
+        ],
+      }),
+    });
+    const chatRes = await chatPost(chatReq);
+    assert.equal(chatRes.status, 200);
+    const streamBody = await chatRes.text();
+    assert.ok(streamBody.includes("searchFaultGuides"));
+    assert.ok(streamBody.includes("E07"));
+    assert.ok(streamBody.includes(`/api/assistant/media/faults/${faultId}/${faultPhotoId}`));
   } finally {
     if (prevDir === undefined) delete process.env.CORTEZ_STORAGE_DIR;
     else process.env.CORTEZ_STORAGE_DIR = prevDir;
