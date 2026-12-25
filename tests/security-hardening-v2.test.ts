@@ -102,7 +102,7 @@ test("agent isolation, safe AI stock helper, atomic parallel rate limiting, forg
     assert.equal(aiStock[0]?.status, "in_stock");
     assert.equal(aiStock[0]?.inStock, true);
     assert.equal("costPriceAgorot" in (aiStock[0] as Record<string, unknown>), false);
-    assert.equal("quantity" in (aiStock[0] as Record<string, unknown>), false);
+    assert.equal(aiStock[0]?.quantity, 4);
 
     // 2. Order internalNotes stripping & customer isolation between agents
     const labCustomer = await saveRecord(

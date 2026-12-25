@@ -41,22 +41,29 @@ export function canEditInventory(role: Role): boolean {
 export type SafeInventoryAvailability = {
   id: string;
   name: string;
+  quantity: number;
   status: "in_stock" | "low_stock" | "out_of_stock";
   inStock: boolean;
+  photoId: string | null;
   updatedAt: string;
 };
 
 /**
- * Safe server-side tool entrypoint for future internal AI assistants:
- * exposes ONLY stock availability status and item names — NEVER costPriceAgorot or warehouse valuation.
+ * Safe server-side tool entrypoint for internal AI assistants:
+ * exposes stock availability, unit count, item name, and optional photoId —
+ * NEVER costPriceAgorot or warehouse valuation.
  */
 export async function checkInventoryAvailabilityForAi(
   query?: string,
 ): Promise<SafeInventoryAvailability[]> {
   const items = await readCollection("inventory");
   const cleanQ = (query ?? "").trim().toLocaleLowerCase("he");
-  const filtered = cleanQ
-    ? items.filter((item) => item.name.toLocaleLowerCase("he").includes(cleanQ))
+  const tokens = cleanQ.split(/\s+/).filter(Boolean);
+  const filtered = tokens.length
+    ? items.filter((item) => {
+        const hay = item.name.toLocaleLowerCase("he");
+        return tokens.every((token) => hay.includes(token));
+      })
     : items;
 
   return [...filtered]
@@ -64,6 +71,7 @@ export async function checkInventoryAvailabilityForAi(
     .map((item) => ({
       id: item.id,
       name: item.name,
+      quantity: item.quantity,
       status:
         item.quantity === 0
           ? "out_of_stock"
@@ -71,6 +79,7 @@ export async function checkInventoryAvailabilityForAi(
             ? "low_stock"
             : "in_stock",
       inStock: item.quantity > 0,
+      photoId: item.photo?.id ?? null,
       updatedAt: item.updatedAt,
     }));
 }

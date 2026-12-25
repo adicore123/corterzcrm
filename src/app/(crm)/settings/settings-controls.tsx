@@ -4,14 +4,14 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Activity as ActivityIcon, Check, Copy, DatabaseBackup, Download, KeyRound, Link2, Lock, MapPin, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { Activity as ActivityIcon, Bot, Check, Copy, DatabaseBackup, Download, ExternalLink, KeyRound, Link2, Lock, MapPin, Plus, RefreshCw, Share2, ShieldCheck, Users } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Modal, UnsavedDialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { formatDate, roleLabel } from "@/lib/presentation";
 import { requestJson } from "@/lib/client-api";
-import { deletePasswordSchema, ordersPhoneSchema, passwordSchema, pickupAddressSchema, roles, userInput, type Activity, type PublicUser } from "@/lib/validation/models";
+import { assistantPinSchema, deletePasswordSchema, ordersPhoneSchema, passwordSchema, pickupAddressSchema, roles, userInput, type Activity, type PublicUser } from "@/lib/validation/models";
 import { useUnsaved } from "@/components/records/use-editor";
 
 const resetPasswordSchema = z.object({ password: passwordSchema });
@@ -31,6 +31,14 @@ const businessSettingsSchema = z.object({
   pickupAddress: pickupAddressSchema,
   ordersWhatsappPhone: ordersPhoneSchema,
 });
+const changeAssistantPinSchema = z.object({
+  deletePassword: z.string().trim().min(1, "יש להזין סיסמת מחיקה לאימות.").max(64),
+  newPin: assistantPinSchema,
+  confirmPin: z.string().trim().min(1, "יש לאמת את הסיסמה החדשה.").max(32),
+}).refine((values) => values.newPin === values.confirmPin, {
+  path: ["confirmPin"],
+  message: "אימות הסיסמה אינו תואם.",
+});
 
 const actionLabels: Record<string, string> = {
   create: "יצירה",
@@ -43,6 +51,8 @@ const actionLabels: Record<string, string> = {
   disable: "השבתת משתמש",
   enable: "הפעלת משתמש",
   "password-reset": "איפוס סיסמה",
+  "assistant-portal-token-rotate": "רענון קישור צ'אט סוכן AI",
+  "assistant-pin-change": "שינוי סיסמת צ'אט סוכן AI",
   "password-change": "שינוי סיסמה",
   "delete-password-change": "שינוי סיסמת מחיקה",
   "business-settings-change": "עדכון פרטי העסק",
@@ -118,13 +128,17 @@ function backupTimestamp(id: string) {
   return id.slice(0, 10) + "T" + id.slice(11, 19).replace(/-/g, ":") + "." + id.slice(20, 23) + "Z";
 }
 
-export function AdminSettings({ users, self, backups, activity = [], cloud, hasCustomDeletePassword = false, pickupAddress, ordersWhatsappPhone = "+972 52-611-1443", agentInviteCode = "" }: {
-  users: PublicUser[]; self: string; backups: string[]; activity?: Activity[]; cloud: boolean; hasCustomDeletePassword?: boolean; pickupAddress: string; ordersWhatsappPhone?: string; agentInviteCode?: string;
+export function AdminSettings({ users, self, backups, activity = [], cloud, hasCustomDeletePassword = false, pickupAddress, ordersWhatsappPhone = "+972 52-611-1443", agentInviteCode = "", assistantPortalToken = "", hasCustomAssistantPin = false }: {
+  users: PublicUser[]; self: string; backups: string[]; activity?: Activity[]; cloud: boolean; hasCustomDeletePassword?: boolean; pickupAddress: string; ordersWhatsappPhone?: string; agentInviteCode?: string; assistantPortalToken?: string; hasCustomAssistantPin?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState(agentInviteCode);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [portalToken, setPortalToken] = useState(assistantPortalToken);
+  const [copiedPortal, setCopiedPortal] = useState(false);
+  const [assistantPinOpen, setAssistantPinOpen] = useState(false);
+  const [assistantPinError, setAssistantPinError] = useState("");
   const [deletePwdOpen, setDeletePwdOpen] = useState(false);
   const [deletePwdError, setDeletePwdError] = useState("");
   const [resetTarget, setResetTarget] = useState<PublicUser | null>(null);
@@ -147,10 +161,14 @@ export function AdminSettings({ users, self, backups, activity = [], cloud, hasC
   const businessForm = useForm<z.infer<typeof businessSettingsSchema>>({
     resolver: zodResolver(businessSettingsSchema), defaultValues: { pickupAddress, ordersWhatsappPhone },
   });
+  const assistantPinForm = useForm<z.infer<typeof changeAssistantPinSchema>>({
+    resolver: zodResolver(changeAssistantPinSchema), defaultValues: { deletePassword: "", newPin: "", confirmPin: "" },
+  });
   const unsaved = useUnsaved(
     (open && isDirty)
       || (Boolean(resetTarget) && passwordForm.formState.isDirty)
       || (deletePwdOpen && deletePwdForm.formState.isDirty)
+      || (assistantPinOpen && assistantPinForm.formState.isDirty)
       || businessForm.formState.isDirty,
     ignore,
   );
@@ -225,6 +243,24 @@ export function AdminSettings({ users, self, backups, activity = [], cloud, hasC
       router.refresh();
     } catch (error) {
       setBusinessError((error as Error).message);
+    }
+  });
+
+  const submitAssistantPin = assistantPinForm.handleSubmit(async (value) => {
+    setAssistantPinError("");
+    setNotice("");
+    try {
+      await requestJson("/api/assistant/settings", "PATCH", {
+        action: "change-pin",
+        deletePassword: value.deletePassword,
+        newPin: value.newPin,
+      });
+      setAssistantPinOpen(false);
+      assistantPinForm.reset();
+      setNotice("סיסמת פורטל הסוכן עודכנה בהצלחה. כל המכשירים המחוברים יידרשו להזין את הסיסמה החדשה.");
+      router.refresh();
+    } catch (error) {
+      setAssistantPinError((error as Error).message);
     }
   });
 
@@ -449,6 +485,108 @@ export function AdminSettings({ users, self, backups, activity = [], cloud, hasC
           <ShieldCheck size={14} aria-hidden /> {hasCustomDeletePassword ? "מוגדרת סיסמת מחיקה מותאמת אישית" : "מוגדרת סיסמת ברירת המחדל של המערכת"}
         </span>
       </div>
+    </section>
+    <section className="card detail-card">
+      <div className="section-heading">
+        <h2><span className="section-icon"><Bot size={18} /></span>סוכן חכם AI (קישור מאובטח)</h2>
+        <div className="detail-actions">
+          <Modal
+            open={assistantPinOpen}
+            onOpenChange={(next) => {
+              if (!next) {
+                if (assistantPinForm.formState.isSubmitting) return;
+                unsaved.requestClose(() => { assistantPinForm.reset(); setAssistantPinError(""); setAssistantPinOpen(false); });
+                return;
+              }
+              setAssistantPinError("");
+              setAssistantPinOpen(true);
+            }}
+            title="שינוי סיסמת פורטל הצ׳אט"
+            description="שינוי הקוד ינתק מיידית את כל המכשירים שמחוברים כרגע לפורטל הצ׳אט."
+            trigger={<Button variant="outline" size="sm"><KeyRound size={15} /> שינוי סיסמת כניסה</Button>}
+          >
+            <form className="dialog-form" noValidate onSubmit={submitAssistantPin}>
+              <Field label="סיסמת מחיקה (לאימות מנהל)" error={assistantPinForm.formState.errors.deletePassword?.message}>
+                {(props) => <input {...props} {...assistantPinForm.register("deletePassword")} type="password" dir="ltr" autoComplete="current-password" required maxLength={64} />}
+              </Field>
+              <Field label="סיסמה חדשה לפורטל (PIN)" hint="לפחות 4 תווים (ברירת מחדל: 5252)" error={assistantPinForm.formState.errors.newPin?.message}>
+                {(props) => <input {...props} {...assistantPinForm.register("newPin")} type="password" dir="ltr" autoComplete="new-password" required maxLength={32} />}
+              </Field>
+              <Field label="אימות סיסמה חדשה" error={assistantPinForm.formState.errors.confirmPin?.message}>
+                {(props) => <input {...props} {...assistantPinForm.register("confirmPin")} type="password" dir="ltr" autoComplete="new-password" required maxLength={32} />}
+              </Field>
+              {assistantPinError && <p className="error-message" role="alert">{assistantPinError}</p>}
+              <Button type="submit" disabled={assistantPinForm.formState.isSubmitting}>
+                {assistantPinForm.formState.isSubmitting ? "שומר…" : "שמירת סיסמה חדשה"}
+              </Button>
+            </form>
+          </Modal>
+        </div>
+      </div>
+      <p className="muted">
+        קישור עצמאי ומאובטח לשטח ולסוכנים עם גישה מיידית לסוכן AI שמכיר תקלות נפוצות, קודי שגיאה + תמונות, זמינות מלאי (ללא מחירי עלות) וקטלוג דגמים.
+      </p>
+      <div className="mt-2" style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+        <span className={hasCustomAssistantPin ? "status status-green" : "status status-blue"}>
+          <Lock size={14} aria-hidden /> {hasCustomAssistantPin ? "מוגדרת סיסמת כניסה מותאמת אישית" : "סיסמת ברירת מחדל פעילה: 5252"}
+        </span>
+      </div>
+      {portalToken && (
+        <div className="agent-invite-box" style={{ display: "grid", gap: "10px", padding: "14px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface-muted, rgba(0,0,0,0.02))", marginTop: "12px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Link2 size={16} aria-hidden /> כתובת הפורטל הסודית</strong>
+              <p className="muted" style={{ margin: "2px 0 0", wordBreak: "break-all" }}>
+                <bdi dir="ltr">/assistant/{portalToken}</bdi>
+              </p>
+            </div>
+            <div className="detail-actions">
+              <Button type="button" variant="soft" size="sm" onClick={async () => {
+                const url = new URL(`/assistant/${encodeURIComponent(portalToken)}`, window.location.origin).toString();
+                try {
+                  await navigator.clipboard.writeText(url);
+                  setCopiedPortal(true);
+                  setNotice("קישור הסוכן החכם הועתק ללוח.");
+                  window.setTimeout(() => setCopiedPortal(false), 2200);
+                } catch {
+                  setNotice(url);
+                }
+              }}>
+                {copiedPortal ? <Check size={15} /> : <Copy size={15} />} {copiedPortal ? "קישור הסוכן החכם הועתק" : "העתקת קישור סוכן חכם"}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => {
+                const url = new URL(`/assistant/${encodeURIComponent(portalToken)}`, window.location.origin).toString();
+                const text = encodeURIComponent(`קישור מאובטח לצ׳אט סוכן Cortez (תקלות, מלאי ודגמים):\n${url}`);
+                window.open(`https://wa.me/?text=${text}`, "_blank", "noopener,noreferrer");
+              }}>
+                <Share2 size={15} /> שיתוף בוואטסאפ
+              </Button>
+              <Button type="button" variant="soft" size="sm" asChild>
+                <a href={`/assistant/${encodeURIComponent(portalToken)}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink size={15} /> פתיחה
+                </a>
+              </Button>
+              <Button type="button" variant="ghost" size="sm" disabled={Boolean(action)} onClick={async () => {
+                setAction("rotate-assistant");
+                setError("");
+                setNotice("");
+                try {
+                  const res = await requestJson<{ token: string }>("/api/assistant/settings", "PATCH", { action: "rotate-token" });
+                  setPortalToken(res.token);
+                  setNotice("קישור פורטל הצ׳אט רוענן. הקישור הישן והחיבורים הקיימים בוטלו מיידית.");
+                  router.refresh();
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setAction("");
+                }
+              }}>
+                <RefreshCw size={15} /> {action === "rotate-assistant" ? "מרענן…" : "רענון קישור"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
     <section className="card detail-card">
       <div className="section-heading"><h2><span className="section-icon"><DatabaseBackup size={18} /></span>גיבויים</h2>

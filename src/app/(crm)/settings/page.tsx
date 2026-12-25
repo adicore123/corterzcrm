@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { ensureAssistantPortalToken } from "@/lib/assistant/auth";
 import { authorizedUser } from "@/lib/auth/page";
 import { ensureAgentInviteToken, publicUser } from "@/lib/auth/session";
 import { usesBlobStorage } from "@/lib/json-db/blob-store";
@@ -13,15 +14,16 @@ export const metadata: Metadata = { title: "הגדרות" };
 
 export default async function SettingsPage() {
   const user = await authorizedUser();
-  const [users, backups, activity, systemSettings, inviteCode] = user.role === "admin"
+  const [users, backups, activity, systemSettings, inviteCode, assistantPortalToken] = user.role === "admin"
     ? await Promise.all([
         readCollection("users"),
         listBackups(),
         readCollection("activity"),
         readCollection("settings"),
         ensureAgentInviteToken(),
+        ensureAssistantPortalToken(),
       ])
-    : [[], [], [], {}, ""];
+    : [[], [], [], {}, "", ""];
   const recentActivity = [...activity].reverse().slice(0, 25);
 
   return <div className="page-stack">
@@ -51,6 +53,8 @@ export default async function SettingsPage() {
       activity={recentActivity} cloud={usesBlobStorage()} hasCustomDeletePassword={Boolean(systemSettings.deletePasswordHash)}
       pickupAddress={systemSettings.pickupAddress ?? DEFAULT_PICKUP_ADDRESS}
       ordersWhatsappPhone={systemSettings.ordersWhatsappPhone ?? DEFAULT_MORAN_WHATSAPP_DISPLAY}
-      agentInviteCode={inviteCode} />}
+      agentInviteCode={inviteCode}
+      assistantPortalToken={assistantPortalToken}
+      hasCustomAssistantPin={Boolean(systemSettings.assistantPinHash)} />}
   </div>;
 }

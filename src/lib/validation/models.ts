@@ -211,11 +211,15 @@ export const ordersPhoneSchema = z.string().transform(sanitizePhoneInput)
   .refine((value) => value.length <= 32, "מספר הטלפון ארוך מדי.")
   .refine(isValidPhoneInput, "יש להזין מספר טלפון תקין לקבלת הזמנות.");
 export const agentInviteTokenSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{6,64}$/, "קוד קישור ההרשמה אינו תקין.");
+export const assistantPortalTokenSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{16,96}$/, "טוקן פורטל הסוכן אינו תקין.");
+export const assistantPinSchema = z.string().trim().min(4, "סיסמת הפורטל חייבת לכלול לפחות 4 תווים.").max(32, "סיסמת הפורטל ארוכה מדי.");
 export const systemSettingsSchema = z.object({
   deletePasswordHash: z.string().regex(/^[a-f0-9]{32}:[a-f0-9]{128}$/).optional(),
   pickupAddress: pickupAddressSchema.optional(),
   ordersWhatsappPhone: ordersPhoneSchema.optional(),
   agentInviteToken: agentInviteTokenSchema.optional(),
+  assistantPortalToken: assistantPortalTokenSchema.optional(),
+  assistantPinHash: z.string().regex(/^[a-f0-9]{32}:[a-f0-9]{128}$/).optional(),
   updatedAt: date.optional(),
 });
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;
