@@ -7,7 +7,7 @@ import { readCollection } from "@/lib/json-db/store";
 import { getRecord } from "@/lib/json-db/records";
 import { catalogModels, knownModels } from "@/lib/json-db/queries";
 import { labels } from "@/lib/presentation";
-import { canDeleteItems, canEditModule, modules, uuid } from "@/lib/validation/models";
+import { canDeleteItems, canEditModule, canReadModule, modules, uuid } from "@/lib/validation/models";
 import { CustomerForm } from "@/components/records/customer-form";
 import { RecordDetail } from "@/components/records/detail";
 import { FaultForm } from "@/components/records/fault-form";
@@ -33,6 +33,9 @@ export default async function ModulePage({ params, searchParams }: PageProps) {
   const result = moduleSchema.safeParse(route.module);
   if (!result.success) notFound();
   const kind = result.data;
+  if (!canReadModule(user.role, kind)) {
+    redirect("/dashboard");
+  }
   const segments = route.record ?? [];
   const [id, action] = segments;
   const value = (key: string) => typeof query[key] === "string" ? query[key] : undefined;

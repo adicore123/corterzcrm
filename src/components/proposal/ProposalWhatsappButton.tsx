@@ -2,17 +2,17 @@
 
 import { useState } from "react";
 import { MessageCircle } from "lucide-react";
-import type { PublicQuote, Quote } from "@/lib/quotes/schema";
 import {
   shareQuoteImageAndTextOnWhatsapp,
   type QuoteWhatsappModelInfo,
+  type ShareableQuote,
 } from "@/lib/quotes/whatsapp";
 
 export function ProposalWhatsappButton({
   quote,
   model,
 }: {
-  quote: Quote | PublicQuote;
+  quote: ShareableQuote;
   model?: QuoteWhatsappModelInfo;
 }) {
   const [hint, setHint] = useState("");
@@ -22,9 +22,17 @@ export function ProposalWhatsappButton({
     try {
       const result = await shareQuoteImageAndTextOnWhatsapp(quote, model);
       if (result.mode === "web-share") {
-        setHint(`תמונת המוצר ומלל ההצעה הועברו לוואטסאפ (המספר ${result.phone} הועתק לחיפוש מהיר).`);
+        setHint(
+          result.phone
+            ? `תמונת המוצר ומלל ההצעה הועברו לוואטסאפ (המספר ${result.phone} הועתק לחיפוש מהיר).`
+            : "תמונת המוצר ומלל ההצעה הועברו לשיתוף בוואטסאפ.",
+        );
       } else if (result.mode === "clipboard-wa") {
-        setHint(`נפתח הצ׳אט עם ${result.phone} ותמונת המוצר הועתקה ללוח — לחצו Ctrl+V בצ׳אט להדבקת התמונה.`);
+        setHint(
+          result.phone
+            ? `נפתח הצ׳אט עם ${result.phone} ותמונת המוצר הועתקה ללוח — לחצו Ctrl+V בצ׳אט להדבקת התמונה.`
+            : "נפתח וואטסאפ ותמונת המוצר הועתקה ללוח — לחצו Ctrl+V בצ׳אט להדבקת התמונה.",
+        );
       }
     } catch {
       // User dismissed share dialog
@@ -39,7 +47,15 @@ export function ProposalWhatsappButton({
         onClick={handleShare}
       >
         <MessageCircle size={18} aria-hidden />
-        <span>שליחת תמונת המוצר + ההצעה בוואטסאפ (<bdi dir="ltr">{quote.customerPhone}</bdi>)</span>
+        <span>
+          {quote.customerPhone ? (
+            <>
+              שליחת תמונת המוצר + ההצעה בוואטסאפ (<bdi dir="ltr">{quote.customerPhone}</bdi>)
+            </>
+          ) : (
+            "שיתוף ההצעה ותמונת המוצר בוואטסאפ"
+          )}
+        </span>
       </button>
       {hint && <small className="proposal-whatsapp-hint">{hint}</small>}
     </div>

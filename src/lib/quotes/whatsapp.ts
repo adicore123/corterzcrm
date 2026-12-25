@@ -5,9 +5,24 @@ import {
   toWhatsappDigits,
 } from "../phone";
 import { quoteTotal } from "./pricing";
-import type { PublicQuote, Quote } from "./schema";
+import type { PublicQuote } from "./schema";
 
-type ShareableQuote = Quote | PublicQuote;
+export type ShareableQuote = Pick<
+  PublicQuote,
+  | "shareToken"
+  | "customerName"
+  | "customerType"
+  | "storeName"
+  | "modelName"
+  | "quantity"
+  | "unitPriceAgorot"
+  | "totalPriceAgorot"
+  | "discount"
+  | "vatMode"
+  | "vatBasisPoints"
+> & {
+  customerPhone?: string;
+};
 
 export interface QuoteWhatsappModelInfo {
   id: string;
@@ -96,8 +111,11 @@ export function buildQuoteWhatsappUrl(
   quote: ShareableQuote,
   model: QuoteWhatsappModelInfo | undefined,
 ): string {
-  const phone = normalizeWhatsappPhone(quote.customerPhone);
   const text = buildFullQuoteWhatsappMessage(quote, model);
+  if (!quote.customerPhone) {
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+  const phone = normalizeWhatsappPhone(quote.customerPhone);
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
@@ -153,15 +171,17 @@ export async function shareQuoteImageAndTextOnWhatsapp(
           files: [file],
           text: fullText,
         });
-        try {
-          await navigator.clipboard?.writeText(quote.customerPhone);
-        } catch {
-          // Optional post-share convenience copy
+        if (quote.customerPhone) {
+          try {
+            await navigator.clipboard?.writeText(quote.customerPhone);
+          } catch {
+            // Optional post-share convenience copy
+          }
         }
-        return { mode: "web-share", phone: quote.customerPhone };
+        return { mode: "web-share", phone: quote.customerPhone ?? "" };
       } catch (err) {
         if ((err as Error)?.name === "AbortError") {
-          return { mode: "cancelled", phone: quote.customerPhone };
+          return { mode: "cancelled", phone: quote.customerPhone ?? "" };
         }
         // Gesture expired or WebView rejected share -> fall through to direct wa.me launch!
       }
@@ -186,5 +206,5 @@ export async function shareQuoteImageAndTextOnWhatsapp(
   }
 
   launchWhatsappUrl(waUrl, pendingTab);
-  return { mode: copiedImage ? "clipboard-wa" : "wa-only", phone: quote.customerPhone };
+  return { mode: copiedImage ? "clipboard-wa" : "wa-only", phone: quote.customerPhone ?? "" };
 }

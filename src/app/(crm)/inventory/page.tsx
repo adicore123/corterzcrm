@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { authorizedUser } from "@/lib/auth/page";
-import { canEditInventory, listInventoryItems } from "@/lib/inventory/service";
+import { canEditInventory, canViewInventory, listInventoryItems } from "@/lib/inventory/service";
 import { canDeleteItems } from "@/lib/validation/models";
 import { InventoryWorkspace } from "./inventory-workspace";
 
@@ -14,7 +14,10 @@ export default async function InventoryPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await authorizedUser();
-  const [items, query] = await Promise.all([listInventoryItems(), searchParams]);
+  if (!canViewInventory(user.role)) {
+    redirect("/dashboard");
+  }
+  const [items, query] = await Promise.all([listInventoryItems(user), searchParams]);
   if (query.new === "1" && canEditInventory(user.role)) {
     redirect("/inventory/new");
   }

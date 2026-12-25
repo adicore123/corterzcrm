@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getUser(request.cookies.get(sessionCookie)?.value);
     if (!user) throw new AppError(401, "יש להיכנס למערכת.");
-    const customers = await listOrderCustomers();
+    const customers = await listOrderCustomers(user);
     const options = customers.map((c) => {
       const inferredType =
         c.customerType

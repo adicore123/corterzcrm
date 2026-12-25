@@ -29,7 +29,7 @@ const staffGroups: ReadonlyArray<NavGroup> = [
 
 const agentGroups: ReadonlyArray<NavGroup> = [
   { groupLabel: "אזור העבודה", items: ["dashboard", "quotes", "orders", "catalog"] },
-  { groupLabel: "ידע ושירות", items: ["faults", "inventory", "customers", "repairs", "models", "standards"] },
+  { groupLabel: "ידע טכני", items: ["faults"] },
 ];
 
 export function navigationGroupsForRole(role: Role): ReadonlyArray<NavGroup> {

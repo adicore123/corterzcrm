@@ -445,7 +445,7 @@ const ALL_LOCK_IDS = [
 async function acquireScopedLocks(
   db: Db,
   scopes?: LockScope | readonly LockScope[],
-  ttlMs = 20_000,
+  ttlMs = 65_000,
 ): Promise<{ owner: string; lockIds: string[] }> {
   const lockIds = scopes
     ? Array.from(
@@ -516,7 +516,7 @@ export async function mongoTransaction<R>(
   const db = await mongoDatabase();
   await ensureMongoCollectionsReady(db);
 
-  const { owner, lockIds } = await acquireScopedLocks(db, scopes, 20_000);
+  const { owner, lockIds } = await acquireScopedLocks(db, scopes, 65_000);
   try {
     const ctx: TxContext = {
       db,
@@ -924,6 +924,31 @@ export async function insertMongoSession(
   await col.insertOne({ _id: session.hash, ...session });
   // Non-blocking background purge of expired sessions
   void col.deleteMany({ expires: { $lte: Date.now() } }).catch(() => undefined);
+}
+
+export async function renewMongoSession(
+  hash: string,
+  slidingThresholdMs: number,
+  nextExpires: number,
+): Promise<void> {
+  const db = await mongoDatabase();
+  await ensureMongoCollectionsReady(db);
+  const now = Date.now();
+  await db
+    .collection<Document & { _id: string }>("crm_sessions")
+    .updateOne(
+      { _id: hash, expires: { $gt: now, $lt: now + slidingThresholdMs } },
+      { $set: { expires: nextExpires } },
+    );
+}
+
+export async function deleteMongoSession(hash: string): Promise<string | null> {
+  const db = await mongoDatabase();
+  await ensureMongoCollectionsReady(db);
+  const doc = await db
+    .collection<Document & { _id: string; userId?: string }>("crm_sessions")
+    .findOneAndDelete({ _id: hash });
+  return typeof doc?.userId === "string" ? doc.userId : null;
 }
 
 export async function readMongoRepairCountsByCustomer(): Promise<Map<string, number>> {

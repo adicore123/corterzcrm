@@ -1,8 +1,8 @@
 import { createReadStream } from "node:fs";
-import { rm, stat } from "node:fs/promises";
+import { open, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { del, get, head, issueSignedToken, presignUrl } from "@vercel/blob";
+import { del, get, head, issueSignedToken, presignUrl, setTtl } from "@vercel/blob";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -15,6 +15,9 @@ import { uuid, type Attachment } from "../validation/models";
 export const maxAttachments = 15;
 export const maxFileBytes = 25 * 1024 * 1024;
 export const maxVideoBytes = 100 * 1024 * 1024;
+
+const ATTACHMENT_CSP =
+  "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'";
 
 export const allowedFileMimeTypes = [
   "application/pdf",
@@ -62,17 +65,28 @@ const extToMime: Record<string, { type: string; kind: "file" | "video" }> = {
   ".3gp": { type: "video/3gpp", kind: "video" },
 };
 
-export const stagedAttachmentList = z.array(z.object({
-  id: uuid,
-  name: z.string().trim().min(1).max(255),
-  kind: z.enum(["file", "video"]),
-  type: z.string().trim().max(120).optional(),
-})).max(maxAttachments)
-  .refine((items) => new Set(items.map((item) => item.id)).size === items.length, "כל קובץ יכול להופיע פעם אחת.");
+export const stagedAttachmentList = z
+  .array(
+    z.object({
+      id: uuid,
+      name: z.string().trim().min(1).max(255),
+      kind: z.enum(["file", "video"]),
+      type: z.string().trim().max(120).optional(),
+    }),
+  )
+  .max(maxAttachments)
+  .refine(
+    (items) => new Set(items.map((item) => item.id)).size === items.length,
+    "כל קובץ יכול להופיע פעם אחת.",
+  );
 
 export type StagedAttachment = z.infer<typeof stagedAttachmentList>[number];
 
-export function resolveAttachmentMime(name: string, rawType: string | undefined, kind: "file" | "video"): string {
+export function resolveAttachmentMime(
+  name: string,
+  rawType: string | undefined,
+  kind: "file" | "video",
+): string {
   const clean = (rawType ?? "").split(";")[0].trim().toLowerCase();
   const allowed: readonly string[] = kind === "video" ? allowedVideoMimeTypes : allowedFileMimeTypes;
   if (clean && clean !== "application/octet-stream" && allowed.includes(clean)) {
@@ -84,9 +98,98 @@ export function resolveAttachmentMime(name: string, rawType: string | undefined,
   if (clean && allowed.includes(clean)) {
     return kind === "video" ? "video/mp4" : "application/octet-stream";
   }
-  throw new AppError(400, kind === "video"
-    ? "סוג הסרטון אינו נתמך. יש לבחור MP4, MOV או WebM (עד 100 מ״ב)."
-    : "סוג הקובץ אינו נתמך. יש לבחור PDF, Word, Excel, CSV, TXT או תמונה (עד 25 מ״ב).");
+  throw new AppError(
+    400,
+    kind === "video"
+      ? "סוג הסרטון אינו נתמך. יש לבחור MP4, MOV או WebM (עד 100 מ״ב)."
+      : "סוג הקובץ אינו נתמך. יש לבחור PDF, Word, Excel, CSV, TXT או תמונה (עד 25 מ״ב).",
+  );
+}
+
+/**
+ * Inspects the leading bytes of an uploaded attachment to block active web/executable content smuggling
+ * (HTML, SVG, XML/XHTML, JavaScript, Windows PE, Linux ELF, or shell scripts disguised under allowed extensions).
+ */
+export function assertSafeAttachmentHeader(headBytes: Uint8Array): void {
+  if (!headBytes.length) {
+    throw new AppError(400, "הקובץ שהועלה ריק או פגום.");
+  }
+  // Windows PE executable ("MZ")
+  if (headBytes.length >= 2 && headBytes[0] === 0x4d && headBytes[1] === 0x5a) {
+    throw new AppError(400, "העלאת קובצי הרצה אסורה.");
+  }
+  // Linux ELF binary ("\x7FELF")
+  if (
+    headBytes.length >= 4
+    && headBytes[0] === 0x7f
+    && headBytes[1] === 0x45
+    && headBytes[2] === 0x4c
+    && headBytes[3] === 0x46
+  ) {
+    throw new AppError(400, "העלאת קובצי הרצה אסורה.");
+  }
+  // Shell script ("#!")
+  if (headBytes.length >= 2 && headBytes[0] === 0x23 && headBytes[1] === 0x21) {
+    throw new AppError(400, "העלאת קובצי סקריפט אסורה.");
+  }
+
+  const sampleText = new TextDecoder("utf-8", { fatal: false })
+    .decode(headBytes.subarray(0, 256))
+    .replace(/^\uFEFF/, "")
+    .trimStart()
+    .toLowerCase();
+
+  if (
+    sampleText.startsWith("<!doctype html")
+    || sampleText.startsWith("<html")
+    || sampleText.startsWith("<script")
+    || sampleText.startsWith("<svg")
+    || sampleText.startsWith("<iframe")
+    || sampleText.startsWith("<body")
+    || (sampleText.startsWith("<?xml") && sampleText.includes("<svg"))
+  ) {
+    throw new AppError(400, "תוכן הקובץ מזוהה כקוד דפדפן פעיל (HTML/SVG) ואינו מורשה להעלאה.");
+  }
+}
+
+async function readLocalHeaderBytes(filePath: string, length = 256): Promise<Uint8Array> {
+  const handle = await open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buf, 0, length, 0);
+    return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readBlobHeaderBytes(pathname: string, length = 256): Promise<Uint8Array | null> {
+  try {
+    const res = await get(pathname, {
+      access: "private",
+      useCache: false,
+      headers: { Range: `bytes=0-${length - 1}` },
+    });
+    if (!res || res.statusCode !== 200) return null;
+    const reader = res.stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let collected = 0;
+    try {
+      while (collected < length) {
+        const part = await reader.read();
+        if (part.done) break;
+        chunks.push(part.value);
+        collected += part.value.length;
+      }
+      await reader.cancel().catch(() => undefined);
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+    return new Uint8Array(merged.subarray(0, length));
+  } catch {
+    return null;
+  }
 }
 
 function localAttachmentPath(id: string) {
@@ -106,62 +209,121 @@ export async function authorizeAttachmentUpload(id: string, kind: "file" | "vide
     validUntil: Date.now() + 30 * 60 * 1000,
     addRandomSuffix: false,
     allowOverwrite: false,
+    // Auto-expire unsubmitted orphan uploads after 1 day; promoted to permanent once verified on record save.
+    ttlDays: 1,
   });
   return { id, pathname, token };
 }
 
-export async function authorizeAttachmentUploads(items: Array<{ id: string; kind: "file" | "video" }>) {
+export async function authorizeAttachmentUploads(
+  items: Array<{ id: string; kind: "file" | "video" }>,
+) {
   return Promise.all(items.map((item) => authorizeAttachmentUpload(item.id, item.kind)));
 }
 
-export async function saveLocalAttachmentFile(id: string, file: File, kind: "file" | "video"): Promise<Attachment> {
+export async function saveLocalAttachmentFile(
+  id: string,
+  file: File,
+  kind: "file" | "video",
+): Promise<Attachment> {
   const limit = kind === "video" ? maxVideoBytes : maxFileBytes;
   if (!file.size || file.size > limit) {
-    throw new AppError(400, kind === "video"
-      ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
-      : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).");
+    throw new AppError(
+      400,
+      kind === "video"
+        ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
+        : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).",
+    );
   }
   const safeId = uuid.parse(id);
-  const safeName = (file.name || (kind === "video" ? "video.mp4" : "file.pdf")).trim().slice(0, 255);
+  const safeName = (file.name || (kind === "video" ? "video.mp4" : "file.pdf"))
+    .trim()
+    .slice(0, 255);
   const resolvedType = resolveAttachmentMime(safeName, file.type, kind);
-  await ensureStorage();
   const bytes = Buffer.from(await file.arrayBuffer());
+  assertSafeAttachmentHeader(bytes.subarray(0, 256));
+  await ensureStorage();
   await atomicWrite(localAttachmentPath(safeId), bytes);
   return { id: safeId, name: safeName, type: resolvedType, bytes: bytes.length, kind };
 }
 
-export async function verifyStagedAttachments(staged: StagedAttachment[]): Promise<Attachment[]> {
+export async function verifyStagedAttachments(
+  staged: StagedAttachment[],
+): Promise<Attachment[]> {
   if (!staged.length) return [];
   return mapConcurrent(staged, 4, async (item): Promise<Attachment> => {
     const limit = item.kind === "video" ? maxVideoBytes : maxFileBytes;
     if (usesBlobStorage()) {
+      const pathname = blobAttachmentPath(item.id);
       let meta;
       try {
-        meta = await head(blobAttachmentPath(item.id));
+        meta = await head(pathname);
       } catch {
         throw new AppError(400, "אחד הקבצים או הסרטונים לא הועלה בהצלחה. יש לנסות שוב.");
       }
       if (!meta || !meta.size || meta.size > limit) {
-        throw new AppError(400, item.kind === "video"
-          ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
-          : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).");
+        throw new AppError(
+          400,
+          item.kind === "video"
+            ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
+            : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).",
+        );
       }
-      const resolvedType = resolveAttachmentMime(item.name, item.type || meta.contentType, item.kind);
-      return { id: item.id, name: item.name, type: resolvedType, bytes: meta.size, kind: item.kind };
+      const headerBytes = await readBlobHeaderBytes(pathname, 256);
+      if (headerBytes) {
+        try {
+          assertSafeAttachmentHeader(headerBytes);
+        } catch (err) {
+          void del(pathname).catch(() => undefined);
+          throw err;
+        }
+      }
+      const resolvedType = resolveAttachmentMime(
+        item.name,
+        item.type || meta.contentType,
+        item.kind,
+      );
+      // Promote verified attachment from 1-day staging TTL to permanent storage
+      await setTtl(pathname, { ttlDays: null }).catch(() => undefined);
+      return {
+        id: item.id,
+        name: item.name,
+        type: resolvedType,
+        bytes: meta.size,
+        kind: item.kind,
+      };
     }
+
+    const localPath = localAttachmentPath(item.id);
     let info;
     try {
-      info = await stat(localAttachmentPath(item.id));
+      info = await stat(localPath);
     } catch {
       throw new AppError(400, "אחד הקבצים או הסרטונים לא הועלה בהצלחה. יש לנסות שוב.");
     }
     if (!info.size || info.size > limit) {
-      throw new AppError(400, item.kind === "video"
-        ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
-        : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).");
+      throw new AppError(
+        400,
+        item.kind === "video"
+          ? "גודל הסרטון חורג מהמותר (עד 100 מ״ב)."
+          : "גודל הקובץ חורג מהמותר (עד 25 מ״ב).",
+      );
+    }
+    const headerBytes = await readLocalHeaderBytes(localPath, 256);
+    try {
+      assertSafeAttachmentHeader(headerBytes);
+    } catch (err) {
+      await rm(localPath, { force: true }).catch(() => undefined);
+      throw err;
     }
     const resolvedType = resolveAttachmentMime(item.name, item.type, item.kind);
-    return { id: item.id, name: item.name, type: resolvedType, bytes: info.size, kind: item.kind };
+    return {
+      id: item.id,
+      name: item.name,
+      type: resolvedType,
+      bytes: info.size,
+      kind: item.kind,
+    };
   });
 }
 
@@ -173,9 +335,13 @@ export async function removeAttachments(attachments: Attachment[]) {
     });
     return;
   }
-  await Promise.all(attachments.map((item) => rm(localAttachmentPath(item.id), { force: true }).catch((error) => {
-    console.warn("[cortez] Local attachment cleanup failed", item.id, error);
-  })));
+  await Promise.all(
+    attachments.map((item) =>
+      rm(localAttachmentPath(item.id), { force: true }).catch((error) => {
+        console.warn("[cortez] Local attachment cleanup failed", item.id, error);
+      }),
+    ),
+  );
 }
 
 function contentDisposition(name: string, inline: boolean) {
@@ -184,19 +350,24 @@ function contentDisposition(name: string, inline: boolean) {
   return `${inline ? "inline" : "attachment"}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
-export async function serveAttachmentResponse(attachment: Attachment, request: NextRequest, forceDownload: boolean) {
-  const inline = !forceDownload && (
+export async function serveAttachmentResponse(
+  attachment: Attachment,
+  request: NextRequest,
+  forceDownload: boolean,
+) {
+  // Only passive media (video/* and raster image/*) may render inline on the CRM origin;
+  // documents/text/PDF/octet-stream are forced as attachment downloads under a strict CSP sandbox.
+  const isSafeInlineMedia =
     attachment.kind === "video"
-    || attachment.type === "application/pdf"
-    || attachment.type.startsWith("image/")
-    || attachment.type === "text/plain"
-  );
+    || attachment.type === "image/jpeg"
+    || attachment.type === "image/png"
+    || attachment.type === "image/webp";
+  const inline = !forceDownload && isSafeInlineMedia;
 
   if (usesBlobStorage()) {
     const pathname = blobAttachmentPath(attachment.id);
-    // For videos and large files on Vercel Blob, issue a short-lived private presigned URL so the browser streams
-    // directly from CDN with full HTTP 206 Range scrubbing and no 4.5MB serverless response cap.
-    if (attachment.kind === "video" || attachment.bytes > 3_500_000) {
+    // Only redirect to presigned Blob CDN URL for large video streams (or explicit downloads > 3.5MB)
+    if ((attachment.kind === "video" || forceDownload) && attachment.bytes > 3_500_000) {
       try {
         const validUntil = Date.now() + 10 * 60 * 1000;
         const signedToken = await issueSignedToken({
@@ -212,7 +383,10 @@ export async function serveAttachmentResponse(attachment: Attachment, request: N
         });
         return NextResponse.redirect(presigned.presignedUrl, {
           status: 307,
-          headers: { "Cache-Control": "private, no-store" },
+          headers: {
+            "Cache-Control": "private, no-store",
+            "Content-Security-Policy": ATTACHMENT_CSP,
+          },
         });
       } catch (error) {
         console.warn("[cortez] Presigned attachment URL failed, falling back to stream", error);
@@ -222,10 +396,11 @@ export async function serveAttachmentResponse(attachment: Attachment, request: N
     if (!blob || blob.statusCode !== 200) throw new AppError(404, "הקובץ לא נמצא.");
     return new NextResponse(blob.stream, {
       headers: {
-        "Content-Type": attachment.type,
+        "Content-Type": inline ? attachment.type : "application/octet-stream",
         "Content-Disposition": contentDisposition(attachment.name, inline),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": ATTACHMENT_CSP,
       },
     });
   }
@@ -239,11 +414,12 @@ export async function serveAttachmentResponse(attachment: Attachment, request: N
   }
   const size = info.size;
   const baseHeaders: Record<string, string> = {
-    "Content-Type": attachment.type,
+    "Content-Type": inline ? attachment.type : "application/octet-stream",
     "Content-Disposition": contentDisposition(attachment.name, inline),
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": ATTACHMENT_CSP,
   };
   const range = request.headers.get("range");
   if (range) {
@@ -251,7 +427,13 @@ export async function serveAttachmentResponse(attachment: Attachment, request: N
     if (match) {
       const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
       const end = match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
-      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && end < size) {
+      if (
+        Number.isFinite(start)
+        && Number.isFinite(end)
+        && start >= 0
+        && start <= end
+        && end < size
+      ) {
         const stream = Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream;
         return new NextResponse(stream, {
           status: 206,
@@ -262,7 +444,10 @@ export async function serveAttachmentResponse(attachment: Attachment, request: N
           },
         });
       }
-      return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+      return new NextResponse(null, {
+        status: 416,
+        headers: { "Content-Range": `bytes */${size}` },
+      });
     }
   }
   const stream = Readable.toWeb(createReadStream(filePath)) as ReadableStream;

@@ -14,6 +14,10 @@ export type Device = (typeof devices)[number];
 export type FaultSeverity = (typeof faultSeverities)[number];
 export type Role = (typeof roles)[number];
 
+export function canReadModule(role: Role, module: Module): boolean {
+  return role === "admin" || role === "employee" || (role === "agent" && module === "faults");
+}
+
 export function canEditModule(role: Role, module: Module): boolean {
   return role === "admin" || role === "employee" || (role === "agent" && module === "faults");
 }

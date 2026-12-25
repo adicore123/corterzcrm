@@ -14,7 +14,8 @@ import {
   writeCollection,
 } from "../json-db/store";
 import { toCanonicalCustomerDigits } from "../phone";
-import { customerSchema, uuid, type Customer, type PublicUser } from "../validation/models";
+import { listQuotesForUser } from "../quotes/service";
+import { customerSchema, uuid, type Customer, type PublicUser, type Role } from "../validation/models";
 import {
   orderCreateInputSchema,
   orderInlineCustomerInputSchema,
@@ -24,27 +25,66 @@ import {
   type OrderItem,
 } from "./schema";
 
+function sanitizeOrderForActor(order: Order, role: Role): Order {
+  if (role !== "agent") return order;
+  const { internalNotes: _omit, ...rest } = order;
+  void _omit;
+  return rest;
+}
+
 export async function listOrdersForUser(actor: PublicUser): Promise<Order[]> {
   if (usesMongoStorage()) {
     const hot = peekHotCollection("orders");
     if (hot) {
       const visible =
         actor.role === "agent" ? hot.filter((order) => order.createdBy === actor.id) : hot;
-      return [...visible].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return [...visible]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((order) => sanitizeOrderForActor(order, actor.role));
     }
     if (actor.role === "agent") {
-      return readMongoOrdersForActor(actor.id, actor.role);
+      const docs = await readMongoOrdersForActor(actor.id, actor.role);
+      return docs.map((order) => sanitizeOrderForActor(order, actor.role));
     }
   }
   const all = await readCollection("orders");
   const visible =
     actor.role === "agent" ? all.filter((order) => order.createdBy === actor.id) : all;
-  return [...visible].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return [...visible]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((order) => sanitizeOrderForActor(order, actor.role));
 }
 
-export async function listOrderCustomers(): Promise<Customer[]> {
+export async function listOrderCustomers(actor?: PublicUser): Promise<Customer[]> {
   const all = await readCollection("customers");
-  return [...all].sort((a, b) => a.name.localeCompare(b.name, "he"));
+  if (!actor || actor.role !== "agent") {
+    return [...all].sort((a, b) => a.name.localeCompare(b.name, "he"));
+  }
+
+  const [agentOrders, agentQuotes] = await Promise.all([
+    listOrdersForUser(actor),
+    listQuotesForUser(actor),
+  ]);
+  const allowedIds = new Set<string>();
+  const allowedPhones = new Set<string>();
+
+  for (const ord of agentOrders) {
+    if (ord.customerId) allowedIds.add(ord.customerId);
+    const digits = toCanonicalCustomerDigits(ord.customerPhone);
+    if (digits) allowedPhones.add(digits);
+  }
+  for (const q of agentQuotes) {
+    if (q.customerId) allowedIds.add(q.customerId);
+    const digits = toCanonicalCustomerDigits(q.customerPhone);
+    if (digits) allowedPhones.add(digits);
+  }
+
+  const scoped = all.filter((c) => {
+    if (c.createdBy === actor.id || allowedIds.has(c.id)) return true;
+    const digits = toCanonicalCustomerDigits(c.phone);
+    return Boolean(digits && allowedPhones.has(digits));
+  });
+  return scoped.sort((a, b) => a.name.localeCompare(b.name, "he"));
 }
 
 async function readActiveActor(userId: string) {
@@ -210,7 +250,7 @@ export async function createOrder(raw: unknown, actor: PublicUser): Promise<Orde
 
     await writeCollection("orders", [...existingOrders, order]);
     await audit(active.id, "create", "orders", order.id);
-    return order;
+    return sanitizeOrderForActor(order, active.role);
   }, "orders");
 }
 
@@ -271,7 +311,7 @@ export async function updateOrder(
       "orders",
       validId,
     );
-    return updated;
+    return sanitizeOrderForActor(updated, active.role);
   }, "orders");
 }
 

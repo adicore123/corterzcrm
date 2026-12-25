@@ -51,8 +51,8 @@ async function parseInventoryPayload(request: NextRequest): Promise<{
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuth(request);
-    const items = await listInventoryItems();
+    const user = await requireAuth(request);
+    const items = await listInventoryItems(user);
     return NextResponse.json(items, { headers: privateHeaders });
   } catch (error) {
     return safeApiErrorResponse(error, "inventory:list");

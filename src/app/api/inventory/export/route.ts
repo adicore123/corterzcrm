@@ -3,7 +3,7 @@ import { safeApiErrorResponse } from "@/lib/api-guard";
 import { getUser, sessionCookie } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { buildInventoryExcelBuffer } from "@/lib/inventory/excel";
-import { listInventoryItems } from "@/lib/inventory/service";
+import { canViewInventory, listInventoryItems } from "@/lib/inventory/service";
 
 export const runtime = "nodejs";
 
@@ -11,11 +11,14 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getUser(request.cookies.get(sessionCookie)?.value);
     if (!user) throw new AppError(401, "יש להיכנס למערכת.");
+    if (!canViewInventory(user.role)) {
+      throw new AppError(403, "לחשבון סוכן אין הרשאת ייצוא למלאי.");
+    }
 
     const q = (request.nextUrl.searchParams.get("q") ?? "").trim().toLocaleLowerCase("he");
     const stock = request.nextUrl.searchParams.get("stock") ?? "all";
 
-    let items = await listInventoryItems();
+    let items = await listInventoryItems(user);
     if (stock === "in") items = items.filter((item) => item.quantity > 2);
     else if (stock === "low") items = items.filter((item) => item.quantity > 0 && item.quantity <= 2);
     else if (stock === "out") items = items.filter((item) => item.quantity === 0);

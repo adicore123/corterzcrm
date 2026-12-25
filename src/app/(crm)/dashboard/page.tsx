@@ -29,51 +29,85 @@ export const metadata: Metadata = { title: "סקירה כללית" };
 
 export default async function DashboardPage() {
   const user = await authorizedUser();
+  const isAgent = user.role === "agent";
   const [data, settings, orders, quotes] = await Promise.all([
-    dashboard(),
+    isAgent
+      ? Promise.resolve({
+          counts: { activeStandards: 0, delayed: 0, completed: 0, activeRepairs: 0 },
+          standards: [],
+          delayed: [],
+          repairs: [],
+          customers: [],
+          models: [],
+        })
+      : dashboard(),
     readCollection("settings"),
     listOrdersForUser(user),
     listQuotesForUser(user),
   ]);
-  const isAgent = user.role === "agent";
   const pickupAddress = settings.pickupAddress ?? DEFAULT_PICKUP_ADDRESS;
   const customersMap = new Map(data.customers.map((customer) => [customer.id, customer]));
   const modelsMap = new Map(data.models.map((item) => [item.name.toLocaleLowerCase("he"), item]));
 
   const newOrders = orders.filter((o) => o.status === "חדשה");
   const activeAgentOrders = orders.filter((o) => o.status !== "סופקה" && o.status !== "בוטלה");
+  const sentQuotes = quotes.filter((q) => q.status === "sent");
   const acceptedQuotes = quotes.filter((q) => q.status === "accepted");
 
-  const metrics = [
-    {
-      label: "תיקי תקינה פעילים",
-      value: data.counts.activeStandards,
-      icon: ClipboardList,
-      tone: "red",
-      href: "/standards?status=active",
-    },
-    {
-      label: "תיקי תקינה בעיכוב",
-      value: data.counts.delayed,
-      icon: TriangleAlert,
-      tone: "amber",
-      href: "/standards?delay=מתעכב",
-    },
-    {
-      label: "תיקי תקינה שהסתיימו",
-      value: data.counts.completed,
-      icon: CircleCheck,
-      tone: "green",
-      href: "/standards?status=הסתיים",
-    },
-    {
-      label: "תיקונים פעילים",
-      value: data.counts.activeRepairs,
-      icon: Wrench,
-      tone: "red",
-      href: "/repairs?status=active",
-    },
-  ];
+  const metrics = isAgent
+    ? [
+        {
+          label: "הזמנות פעילות שלי",
+          value: activeAgentOrders.length,
+          icon: PackagePlus,
+          tone: "blue",
+          href: "/orders",
+        },
+        {
+          label: "הצעות מחיר פתוחות",
+          value: sentQuotes.length,
+          icon: FileText,
+          tone: "amber",
+          href: "/quotes?status=sent",
+        },
+        {
+          label: "הצעות שאושרו ע״י לקוחות",
+          value: acceptedQuotes.length,
+          icon: CircleCheck,
+          tone: "green",
+          href: "/quotes?status=accepted",
+        },
+      ]
+    : [
+        {
+          label: "תיקי תקינה פעילים",
+          value: data.counts.activeStandards,
+          icon: ClipboardList,
+          tone: "red",
+          href: "/standards?status=active",
+        },
+        {
+          label: "תיקי תקינה בעיכוב",
+          value: data.counts.delayed,
+          icon: TriangleAlert,
+          tone: "amber",
+          href: "/standards?delay=מתעכב",
+        },
+        {
+          label: "תיקי תקינה שהסתיימו",
+          value: data.counts.completed,
+          icon: CircleCheck,
+          tone: "green",
+          href: "/standards?status=הסתיים",
+        },
+        {
+          label: "תיקונים פעילים",
+          value: data.counts.activeRepairs,
+          icon: Wrench,
+          tone: "red",
+          href: "/repairs?status=active",
+        },
+      ];
 
   return (
     <div className="dashboard">
@@ -253,65 +287,69 @@ export default async function DashboardPage() {
         </section>
       )}
 
-      <div className="dashboard-split">
-        <section className="card data-card" aria-labelledby="recent-standards">
-          <div className="section-heading">
-            <h2 id="recent-standards">תיקי תקינה אחרונים</h2>
-            <Link
-              className="section-link"
-              href="/standards"
-              prefetch={true}
-              aria-label="כל תיקי התקינה"
-            >
-              לכל התיקים <ArrowLeft size={14} />
-            </Link>
+      {!isAgent && (
+        <>
+          <div className="dashboard-split">
+            <section className="card data-card" aria-labelledby="recent-standards">
+              <div className="section-heading">
+                <h2 id="recent-standards">תיקי תקינה אחרונים</h2>
+                <Link
+                  className="section-link"
+                  href="/standards"
+                  prefetch={true}
+                  aria-label="כל תיקי התקינה"
+                >
+                  לכל התיקים <ArrowLeft size={14} />
+                </Link>
+              </div>
+              <RecordTable
+                rows={data.standards.map((item) => standardRow(item, "recent", modelsMap, isAgent))}
+                columns={["מספר תיק", "דגם", "סטטוס", "עודכן לאחרונה"]}
+                empty="אין תיקי תקינה להצגה"
+                showEmptyHeader
+              />
+            </section>
+            <section className="card data-card" aria-labelledby="delayed">
+              <div className="section-heading">
+                <h2 id="delayed">תיקים בעיכוב</h2>
+                <Link
+                  className="section-link"
+                  href="/standards?delay=מתעכב"
+                  prefetch={true}
+                  aria-label="כל התיקים בעיכוב"
+                >
+                  לכל התיקים <ArrowLeft size={14} />
+                </Link>
+              </div>
+              <RecordTable
+                rows={data.delayed.map((item) => standardRow(item, "delayed", modelsMap, isAgent))}
+                columns={["מספר תיק", "דגם", "סטטוס", "סיבת עיכוב"]}
+                empty="אין תיקים בעיכוב"
+                icon={TriangleAlert}
+                showEmptyHeader
+              />
+            </section>
           </div>
-          <RecordTable
-            rows={data.standards.map((item) => standardRow(item, "recent", modelsMap, isAgent))}
-            columns={["מספר תיק", "דגם", "סטטוס", "עודכן לאחרונה"]}
-            empty="אין תיקי תקינה להצגה"
-            showEmptyHeader
-          />
-        </section>
-        <section className="card data-card" aria-labelledby="delayed">
-          <div className="section-heading">
-            <h2 id="delayed">תיקים בעיכוב</h2>
-            <Link
-              className="section-link"
-              href="/standards?delay=מתעכב"
-              prefetch={true}
-              aria-label="כל התיקים בעיכוב"
-            >
-              לכל התיקים <ArrowLeft size={14} />
-            </Link>
-          </div>
-          <RecordTable
-            rows={data.delayed.map((item) => standardRow(item, "delayed", modelsMap, isAgent))}
-            columns={["מספר תיק", "דגם", "סטטוס", "סיבת עיכוב"]}
-            empty="אין תיקים בעיכוב"
-            icon={TriangleAlert}
-            showEmptyHeader
-          />
-        </section>
-      </div>
 
-      <section className="card data-card" aria-labelledby="recent-repairs">
-        <div className="section-heading">
-          <h2 id="recent-repairs">תיקונים אחרונים</h2>
-          <Link className="section-link" href="/repairs" prefetch={true} aria-label="כל התיקונים">
-            לכל התיקונים <ArrowLeft size={14} />
-          </Link>
-        </div>
-        <RecordTable
-          rows={data.repairs.map((item) =>
-            repairRow(item, customersMap, true, modelsMap, { readOnly: isAgent, pickupAddress }),
-          )}
-          columns={["מספר תיקון", "דגם", "לקוח", "תאריך פתיחה", "סטטוס"]}
-          empty="אין תיקונים אחרונים"
-          icon={Wrench}
-          showEmptyHeader
-        />
-      </section>
+          <section className="card data-card" aria-labelledby="recent-repairs">
+            <div className="section-heading">
+              <h2 id="recent-repairs">תיקונים אחרונים</h2>
+              <Link className="section-link" href="/repairs" prefetch={true} aria-label="כל התיקונים">
+                לכל התיקונים <ArrowLeft size={14} />
+              </Link>
+            </div>
+            <RecordTable
+              rows={data.repairs.map((item) =>
+                repairRow(item, customersMap, true, modelsMap, { readOnly: isAgent, pickupAddress }),
+              )}
+              columns={["מספר תיקון", "דגם", "לקוח", "תאריך פתיחה", "סטטוס"]}
+              empty="אין תיקונים אחרונים"
+              icon={Wrench}
+              showEmptyHeader
+            />
+          </section>
+        </>
+      )}
     </div>
   );
 }

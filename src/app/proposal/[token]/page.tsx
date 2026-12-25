@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { resolveSafePublicOrigin } from "@/lib/api-guard";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import {
@@ -58,11 +58,10 @@ export async function generateMetadata({
     quote.customerType === "store" ? quote.storeName || quote.customerName : quote.customerName;
   const price = quoteTotal(quote);
 
-  const reqHeaders = await headers();
-  const host = reqHeaders.get("x-forwarded-host") || reqHeaders.get("host") || "localhost:3000";
-  const proto = reqHeaders.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
-  const origin = `${proto}://${host}`;
-  const ogImageUrl = `${origin}/api/quotes/${token}/og-image`;
+  const origin = resolveSafePublicOrigin();
+  const ogImageUrl = origin
+    ? `${origin}/api/quotes/${token}/og-image`
+    : `/api/quotes/${token}/og-image`;
 
   return {
     title: "הצעת מחיר אישית",
@@ -92,7 +91,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ token
   if (!quote) notFound();
 
   const storedModel = (await catalogModels()).find((item) => item.id === quote.modelId);
-  const model = storedModel ? publicCatalogModels([{ ...storedModel, published: true }])[0] : undefined;
+  const model = storedModel ? publicCatalogModels([storedModel])[0] : undefined;
   const price = quoteTotal(quote);
   const customer =
     quote.customerType === "store" ? quote.storeName || quote.customerName : quote.customerName;
@@ -321,7 +320,19 @@ export default async function ProposalPage({ params }: { params: Promise<{ token
                 </div>
 
                 <ProposalWhatsappButton
-                  quote={quote}
+                  quote={{
+                    shareToken: token,
+                    customerName: quote.customerName,
+                    customerType: quote.customerType,
+                    storeName: quote.storeName,
+                    modelName: quote.modelName,
+                    quantity: quote.quantity,
+                    unitPriceAgorot: quote.unitPriceAgorot,
+                    totalPriceAgorot: quote.totalPriceAgorot,
+                    discount: quote.discount,
+                    vatMode: quote.vatMode,
+                    vatBasisPoints: quote.vatBasisPoints,
+                  }}
                   model={
                     model
                       ? {

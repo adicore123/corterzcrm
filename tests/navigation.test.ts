@@ -10,13 +10,20 @@ import {
   workspaceTitleForRole,
 } from "../src/lib/sidebar-navigation";
 
-test("all destinations stay visible once for staff and agents", () => {
-  const expected = Object.keys(labels).sort();
-  for (const role of ["admin", "employee", "agent"] as const) {
+test("all destinations stay visible once for staff, and agents see only agent-authorized modules", () => {
+  const expectedStaff = Object.keys(labels).sort();
+  for (const role of ["admin", "employee"] as const) {
     const keys = [...navigationGroupsForRole(role).flatMap((group) => group.items), "settings"];
-    assert.deepEqual(keys.slice().sort(), expected);
+    assert.deepEqual(keys.slice().sort(), expectedStaff);
     assert.equal(new Set(keys).size, keys.length);
   }
+
+  const agentKeys = [...navigationGroupsForRole("agent").flatMap((group) => group.items), "settings"];
+  assert.deepEqual(
+    agentKeys.slice().sort(),
+    ["catalog", "dashboard", "faults", "orders", "quotes", "settings"],
+  );
+  assert.equal(new Set(agentKeys).size, agentKeys.length);
 });
 
 test("role-oriented navigation hierarchy and primary actions match Cortez workflows", () => {

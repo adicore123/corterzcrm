@@ -13,7 +13,7 @@ import { authorizeAttachmentUpload, authorizeAttachmentUploads, maxAttachments, 
 import { maxImageBytes, maxPhotos, readPhoto } from "@/lib/uploads/images";
 import { authorizeUpload, authorizeUploads, readBlobPhoto } from "@/lib/uploads/blob-images";
 import { readMongoPhoto } from "@/lib/uploads/mongo-images";
-import { canDeleteItems, canEditModule, deletePasswordSchema, modules, ordersPhoneSchema, passwordSchema, pickupAddressSchema, usernameSchema, uuid } from "@/lib/validation/models";
+import { canDeleteItems, canEditModule, canReadModule, deletePasswordSchema, modules, ordersPhoneSchema, passwordSchema, pickupAddressSchema, usernameSchema, uuid } from "@/lib/validation/models";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -219,6 +219,40 @@ async function fetchCatalogImage(rawUrl: string, rawWidth?: string | null) {
   });
 }
 
+function redactBackupForDownload(rawBackup: unknown): unknown {
+  if (!rawBackup || typeof rawBackup !== "object") return rawBackup;
+  const root = { ...(rawBackup as Record<string, unknown>) };
+  if (root.state && typeof root.state === "object") {
+    const state = { ...(root.state as Record<string, unknown>) };
+    if (Array.isArray(state.users)) {
+      state.users = state.users.map((u) => {
+        if (!u || typeof u !== "object") return u;
+        const copy = { ...(u as Record<string, unknown>) };
+        delete copy.passwordHash;
+        return copy;
+      });
+    }
+    if (state.settings && typeof state.settings === "object") {
+      const settings = { ...(state.settings as Record<string, unknown>) };
+      delete settings.deletePasswordHash;
+      delete settings.agentInviteToken;
+      state.settings = settings;
+    }
+    if (Array.isArray(state.quotes)) {
+      state.quotes = state.quotes.map((q) => {
+        if (!q || typeof q !== "object") return q;
+        const copy = { ...(q as Record<string, unknown>) };
+        delete copy.shareToken;
+        delete copy.tokenHash;
+        return copy;
+      });
+    }
+    state.sessions = [];
+    root.state = state;
+  }
+  return root;
+}
+
 export async function GET(request: NextRequest, { params }: Route) {
   try {
     const [resource, module, id, photo, ...extra] = (await params).segments;
@@ -231,7 +265,9 @@ export async function GET(request: NextRequest, { params }: Route) {
     if (resource === "settings" && module === "backups" && id && !photo && !extra.length) {
       const user = await requireUser(request);
       requireAdmin(user);
-      const backup = await readBackup(id);
+      await consumeRateLimit(`backup-dl:${user.id}:${getClientIp(request)}`, 15, 5 * 60_000);
+      const backup = redactBackupForDownload(await readBackup(id));
+      await audit(user.id, "backup-download", "storage", id);
       return new NextResponse(JSON.stringify(backup, null, 2) + "\n", {
         headers: {
           ...privateHeaders,
@@ -251,11 +287,19 @@ export async function GET(request: NextRequest, { params }: Route) {
     if (resource !== "images" || !photo || extra.length) throw new AppError(404, "הנתיב לא נמצא.");
     const kind = photoModule.parse(module);
     if (kind !== "models") {
-      await requireUser(request);
+      const user = await requireUser(request);
+      if (!canReadModule(user.role, kind)) {
+        throw new AppError(403, "לחשבון סוכן אין הרשאת גישה לתמונות במודול זה.");
+      }
     }
     const record = await getRecord(kind, uuid.parse(id));
     const isUnpublishedModel = kind === "models" && "published" in record && record.published === false;
-    if (isUnpublishedModel) await requireUser(request);
+    if (isUnpublishedModel) {
+      const user = await requireUser(request);
+      if (!canReadModule(user.role, "models")) {
+        throw new AppError(403, "לחשבון סוכן אין הרשאת גישה לדגמי טיוטה.");
+      }
+    }
     const image = record.photos.find((item) => item.id === uuid.parse(photo));
     if (!image) throw new AppError(404, "התמונה לא נמצאה.");
     const body = usesMongoStorage() ? await readMongoPhoto(kind, image.id)
@@ -330,6 +374,7 @@ async function mutate(request: NextRequest, { params }: Route) {
       if (!canEditModule(user.role, "faults")) {
         throw new AppError(403, "לחשבון זה אין הרשאת העלאת קבצים במודול זה.");
       }
+      await consumeRateLimit(`uploads:attachments:${user.id}:${ip}`, 30, 5 * 60_000);
       const { value } = await parseBody(request);
       if (value && typeof value === "object" && "items" in value) {
         const batch = z.object({
@@ -348,6 +393,7 @@ async function mutate(request: NextRequest, { params }: Route) {
       if (!allowed) {
         throw new AppError(403, "לחשבון סוכן יש הרשאת צפייה בלבד במודול זה.");
       }
+      await consumeRateLimit(`uploads:photos:${user.id}:${ip}`, 60, 5 * 60_000);
       const { value } = await parseBody(request);
       if (value && typeof value === "object" && "ids" in value) {
         const batch = z.object({ ids: z.array(uuid).min(1).max(maxPhotos) }).parse(value);
@@ -360,6 +406,7 @@ async function mutate(request: NextRequest, { params }: Route) {
       if (!canEditModule(user.role, "faults")) {
         throw new AppError(403, "לחשבון זה אין הרשאת העלאת קבצים במודול זה.");
       }
+      await consumeRateLimit(`uploads:local-files:${user.id}:${ip}`, 40, 5 * 60_000);
       const type = request.headers.get("content-type") ?? "";
       if (!type.toLowerCase().startsWith("multipart/form-data;")) {
         throw new AppError(415, "פורמט הבקשה אינו נתמך.");
@@ -434,7 +481,16 @@ async function mutate(request: NextRequest, { params }: Route) {
           z.object({ id: uuid, disabled: z.boolean() }),
           z.object({ id: uuid, password: passwordSchema }),
         ]).parse(value);
-        if ("password" in input) return json(await resetUserPassword(input.id, input.password, user));
+        if ("password" in input) {
+          return json(
+            await resetUserPassword(
+              input.id,
+              input.password,
+              user,
+              request.cookies.get(sessionCookie)?.value,
+            ),
+          );
+        }
         return json(await setUserDisabled(input.id, input.disabled, user));
       }
       if (sub === "backups" && method === "POST") {

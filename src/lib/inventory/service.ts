@@ -30,16 +30,63 @@ import {
   type InventoryItem,
 } from "./schema";
 
+export function canViewInventory(role: Role): boolean {
+  return role === "admin" || role === "employee";
+}
+
 export function canEditInventory(role: Role): boolean {
   return role === "admin" || role === "employee";
 }
 
-export async function listInventoryItems(): Promise<InventoryItem[]> {
+export type SafeInventoryAvailability = {
+  id: string;
+  name: string;
+  status: "in_stock" | "low_stock" | "out_of_stock";
+  inStock: boolean;
+  updatedAt: string;
+};
+
+/**
+ * Safe server-side tool entrypoint for future internal AI assistants:
+ * exposes ONLY stock availability status and item names — NEVER costPriceAgorot or warehouse valuation.
+ */
+export async function checkInventoryAvailabilityForAi(
+  query?: string,
+): Promise<SafeInventoryAvailability[]> {
+  const items = await readCollection("inventory");
+  const cleanQ = (query ?? "").trim().toLocaleLowerCase("he");
+  const filtered = cleanQ
+    ? items.filter((item) => item.name.toLocaleLowerCase("he").includes(cleanQ))
+    : items;
+
+  return [...filtered]
+    .sort((a, b) => a.name.localeCompare(b.name, "he"))
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      status:
+        item.quantity === 0
+          ? "out_of_stock"
+          : item.quantity <= 2
+            ? "low_stock"
+            : "in_stock",
+      inStock: item.quantity > 0,
+      updatedAt: item.updatedAt,
+    }));
+}
+
+export async function listInventoryItems(actor?: PublicUser): Promise<InventoryItem[]> {
+  if (actor && !canViewInventory(actor.role)) {
+    throw new AppError(403, "לחשבון סוכן אין הרשאת גישה לניהול המלאי.");
+  }
   const items = await readCollection("inventory");
   return [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function getInventoryItem(id: string): Promise<InventoryItem> {
+export async function getInventoryItem(id: string, actor?: PublicUser): Promise<InventoryItem> {
+  if (actor && !canViewInventory(actor.role)) {
+    throw new AppError(403, "לחשבון סוכן אין הרשאת גישה לניהול המלאי.");
+  }
   const safeId = uuid.parse(id);
   if (usesMongoStorage()) {
     const doc = await readMongoDocById("inventory", safeId);

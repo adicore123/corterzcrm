@@ -4,10 +4,12 @@ import { z } from "zod";
 import { AppError } from "../errors";
 import { usesMongoStorage } from "../json-db/mongo-client";
 import {
+  deleteMongoSession,
   hasMongoUsers,
   insertMongoSession,
   readMongoDocById,
   readMongoUserByUsername,
+  renewMongoSession,
 } from "../json-db/mongo-store";
 import { audit, readCollection, serialized, writeCollection } from "../json-db/store";
 import {
@@ -20,7 +22,7 @@ import {
   type PublicUser,
   type User,
 } from "../validation/models";
-import { checkRateLimit, clearRateLimit, recordRateAttempt } from "./rate-limit";
+import { clearRateLimit, consumeRateLimit, refundRateAttempt } from "./rate-limit";
 
 const derive = promisify(scrypt);
 const ttl = 12 * 60 * 60 * 1000;
@@ -60,14 +62,14 @@ export async function requireDeletePassword(candidate: unknown, rateScope = "def
     throw new AppError(400, "יש להזין סיסמת מחיקה.");
   }
   const bucketKey = `delpwd:${rateScope}`;
-  await checkRateLimit(
+  // Atomically consume an attempt slot BEFORE running scrypt so parallel bursts cannot bypass the 8-attempt cap
+  await consumeRateLimit(
     bucketKey,
     8,
     15 * 60_000,
     "בוצעו יותר מדי ניסיונות שגויים להזנת סיסמת מחיקה. יש להמתין מספר דקות.",
   );
   if (!(await verifyDeletePassword(candidate))) {
-    await recordRateAttempt(bucketKey, 15 * 60_000);
     throw new AppError(403, "סיסמת המחיקה שגויה.");
   }
   await clearRateLimit(bucketKey);
@@ -84,7 +86,7 @@ export async function changeDeletePassword(
     throw new AppError(400, "יש להזין את סיסמת המחיקה הנוכחית.");
   }
   const bucketKey = `delpwd:${actor.id}:${clientIp}`;
-  await checkRateLimit(
+  await consumeRateLimit(
     bucketKey,
     8,
     15 * 60_000,
@@ -93,7 +95,6 @@ export async function changeDeletePassword(
   const validNew = deletePasswordSchema.parse(newPassword);
   const validCurrent = await verifyDeletePassword(currentPassword);
   if (!validCurrent) {
-    await recordRateAttempt(bucketKey, 15 * 60_000);
     throw new AppError(400, "סיסמת המחיקה הנוכחית שגויה.");
   }
   await clearRateLimit(bucketKey);
@@ -111,7 +112,7 @@ export async function changeDeletePassword(
     });
     await audit(actor.id, "delete-password-change", "settings", "delete-password");
     return { ok: true };
-  });
+  }, "auth");
 }
 
 export async function updateBusinessSettings(
@@ -141,7 +142,7 @@ export async function updateBusinessSettings(
     });
     await audit(actor.id, "business-settings-change", "settings", "business");
     return { ok: true };
-  });
+  }, "auth");
 }
 
 /**
@@ -165,7 +166,7 @@ export async function ensureAgentInviteToken(): Promise<string> {
       updatedAt: new Date().toISOString(),
     });
     return generated;
-  });
+  }, "auth");
 }
 
 export async function rotateAgentInviteToken(actor: PublicUser) {
@@ -184,7 +185,7 @@ export async function rotateAgentInviteToken(actor: PublicUser) {
     });
     await audit(actor.id, "agent-invite-rotate", "settings", "agent-invite");
     return { token: nextToken };
-  });
+  }, "auth");
 }
 
 const agentRegistrationSchema = z.object({
@@ -196,13 +197,11 @@ const agentRegistrationSchema = z.object({
 
 export async function registerAgent(value: unknown, clientIp = "local") {
   const input = agentRegistrationSchema.parse(value);
-  await checkLoginLimit(input.username, clientIp);
-  await checkRateLimit(
-    `register:ip:${clientIp}`,
-    10,
-    15 * 60_000,
-    "בוצעו יותר מדי ניסיונות הרשמה. יש להמתין מספר דקות.",
-  );
+  const regMsg = "בוצעו יותר מדי ניסיונות הרשמה. יש להמתין מספר דקות.";
+  await Promise.all([
+    consumeRateLimit("register:global", 30, 15 * 60_000, regMsg),
+    consumeRateLimit(`register:ip:${clientIp}`, 10, 15 * 60_000, regMsg),
+  ]);
 
   const settings = await readCollection("settings");
   const expectedCode = settings.agentInviteToken ?? process.env.CORTEZ_AGENT_INVITE_CODE?.trim();
@@ -210,13 +209,15 @@ export async function registerAgent(value: unknown, clientIp = "local") {
     Boolean(expectedCode) && timingSafeEqual(sha256(input.code), sha256(expectedCode!));
 
   if (!codeMatches) {
-    await recordFailedLogin(input.username, clientIp);
-    await recordRateAttempt(`register:ip:${clientIp}`, 15 * 60_000);
     throw new AppError(
       403,
       "קישור ההרשמה לסוכן אינו תקף או שהוחלף. בקשו קישור עדכני ממנהל המערכת.",
     );
   }
+  await Promise.all([
+    refundRateAttempt("register:global"),
+    refundRateAttempt(`register:ip:${clientIp}`),
+  ]);
   await createUser({
     name: input.name,
     username: input.username,
@@ -231,20 +232,20 @@ export function publicUser(user: User): PublicUser {
   return { id, name, username, role, disabled, createdAt, updatedAt };
 }
 
-async function checkLoginLimit(username: string, clientIp = "local") {
+async function consumeLoginSlot(username: string, clientIp = "local") {
   const msg = "בוצעו יותר מדי ניסיונות כניסה. יש לנסות שוב מאוחר יותר.";
   await Promise.all([
-    checkRateLimit("login:global", 90, 60_000, msg),
-    checkRateLimit(`login:ip:${clientIp}`, 30, 5 * 60_000, msg),
-    checkRateLimit(`login:account:${username}`, 10, 10 * 60_000, msg),
+    consumeRateLimit("login:global", 90, 60_000, msg),
+    consumeRateLimit(`login:ip:${clientIp}`, 30, 5 * 60_000, msg),
+    consumeRateLimit(`login:account:${username}`, 10, 10 * 60_000, msg),
   ]);
 }
 
-async function recordFailedLogin(username: string, clientIp = "local") {
+async function refundSuccessfulLoginSlot(username: string, clientIp = "local") {
   await Promise.all([
-    recordRateAttempt("login:global", 60_000),
-    recordRateAttempt(`login:ip:${clientIp}`, 5 * 60_000),
-    recordRateAttempt(`login:account:${username}`, 10 * 60_000),
+    refundRateAttempt("login:global"),
+    refundRateAttempt(`login:ip:${clientIp}`),
+    clearRateLimit(`login:account:${username}`),
   ]);
 }
 
@@ -259,13 +260,13 @@ export async function hasAnyUsers(): Promise<boolean> {
 }
 
 export async function login(username: string, password: string, clientIp = "local") {
-  await checkLoginLimit(username, clientIp);
+  // Atomically reserve attempt slots BEFORE scrypt so parallel credential-stuffing bursts cannot bypass limits
+  await consumeLoginSlot(username, clientIp);
   const user = usesMongoStorage()
     ? await readMongoUserByUsername(username)
     : (await readCollection("users")).find((item) => item.username === username);
   const valid = await checkPassword(password, user?.passwordHash ?? dummyHash);
   if (!valid || !user || user.disabled) {
-    await recordFailedLogin(username, clientIp);
     if (user && !valid) {
       await serialized(() => audit(user.id, "login-failed", "users", user.id), "auth").catch(
         () => undefined,
@@ -275,25 +276,32 @@ export async function login(username: string, password: string, clientIp = "loca
   }
 
   if (usesMongoStorage()) {
-    const token = randomBytes(32).toString("hex");
-    const hash = tokenHash(token);
-    const expires = Date.now() + ttl;
-    await insertMongoSession({ hash, userId: user.id, expires });
-    await Promise.all([
-      clearRateLimit(`login:account:${username}`),
-      audit(user.id, "login", "users", user.id),
-    ]);
-    const pub = publicUser(user);
-    const scopeKey = storageScopeKey();
-    hasUsersScopes.add(scopeKey);
-    sessionCache.set(hash, {
-      user: pub,
-      userId: pub.id,
-      sessionExpires: expires,
-      cachedUntil: Date.now() + SESSION_CACHE_TTL_MS,
-      storageKey: scopeKey,
-    });
-    return { token, expires };
+    return serialized(async () => {
+      // Re-verify inside the "auth" lock that the user was not disabled or reset while scrypt was running
+      const current = await readMongoDocById("users", user.id);
+      if (!current || current.disabled || current.passwordHash !== user.passwordHash) {
+        throw new AppError(401, "שם המשתמש או הסיסמה שגויים.");
+      }
+      const token = randomBytes(32).toString("hex");
+      const hash = tokenHash(token);
+      const expires = Date.now() + ttl;
+      await insertMongoSession({ hash, userId: current.id, expires });
+      await Promise.all([
+        refundSuccessfulLoginSlot(username, clientIp),
+        audit(current.id, "login", "users", current.id),
+      ]);
+      const pub = publicUser(current);
+      const scopeKey = storageScopeKey();
+      hasUsersScopes.add(scopeKey);
+      sessionCache.set(hash, {
+        user: pub,
+        userId: pub.id,
+        sessionExpires: expires,
+        cachedUntil: Date.now() + SESSION_CACHE_TTL_MS,
+        storageKey: scopeKey,
+      });
+      return { token, expires };
+    }, "auth");
   }
 
   return serialized(async () => {
@@ -309,7 +317,7 @@ export async function login(username: string, password: string, clientIp = "loca
       ...sessions,
       { hash, userId: user.id, expires },
     ]);
-    await clearRateLimit(`login:account:${username}`);
+    await refundSuccessfulLoginSlot(username, clientIp);
     await audit(user.id, "login", "users", user.id);
     const pub = publicUser(current);
     const scopeKey = storageScopeKey();
@@ -408,20 +416,24 @@ export async function getUser(token?: string): Promise<PublicUser | null> {
     }
   }
 
-  // Sliding session renewal when less than half of session TTL remains
+  // Sliding session renewal when less than half of session TTL remains (O(1) lock-free update on MongoDB)
   if (session.expires - now < slidingThresholdMs) {
     const nextExpires = now + ttl;
-    void serialized(async () => {
-      const currentSessions = await readCollection("sessions");
-      const target = currentSessions.find((s) => s.hash === hash && s.expires > Date.now());
-      if (!target || target.expires - Date.now() >= slidingThresholdMs) return;
-      await writeCollection(
-        "sessions",
-        currentSessions
-          .filter((s) => s.expires > Date.now())
-          .map((s) => (s.hash === hash ? { ...s, expires: nextExpires } : s)),
-      );
-    }).catch(() => undefined);
+    if (usesMongoStorage()) {
+      void renewMongoSession(hash, slidingThresholdMs, nextExpires).catch(() => undefined);
+    } else {
+      void serialized(async () => {
+        const currentSessions = await readCollection("sessions");
+        const target = currentSessions.find((s) => s.hash === hash && s.expires > Date.now());
+        if (!target || target.expires - Date.now() >= slidingThresholdMs) return;
+        await writeCollection(
+          "sessions",
+          currentSessions
+            .filter((s) => s.expires > Date.now())
+            .map((s) => (s.hash === hash ? { ...s, expires: nextExpires } : s)),
+        );
+      }, "auth").catch(() => undefined);
+    }
   }
 
   const pub = publicUser(user);
@@ -443,6 +455,13 @@ export async function logout(token?: string) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return;
   const hash = tokenHash(token);
   invalidateSessionCache({ tokenHash: hash });
+  if (usesMongoStorage()) {
+    const userId = await deleteMongoSession(hash);
+    if (userId) {
+      await audit(userId, "logout", "users", userId);
+    }
+    return;
+  }
   return serialized(async () => {
     const sessions = await readCollection("sessions");
     const session = sessions.find((item) => item.hash === hash);
@@ -452,7 +471,7 @@ export async function logout(token?: string) {
       sessions.filter((item) => item.hash !== hash),
     );
     await audit(session.userId, "logout", "users", session.userId);
-  });
+  }, "auth");
 }
 
 export function requireAdmin(user: PublicUser) {
@@ -506,36 +525,41 @@ export async function setUserDisabled(id: string, disabled: boolean, actor: Publ
     invalidateSessionCache({ userId: id });
     await audit(actor.id, disabled ? "disable" : "enable", "users", id);
     return publicUser(updated);
-  });
+  }, "auth");
 }
 
-export async function resetUserPassword(id: string, password: string, actor: PublicUser) {
+export async function resetUserPassword(
+  id: string,
+  password: string,
+  actor: PublicUser,
+  currentToken?: string,
+) {
   requireAdmin(actor);
   const validPassword = passwordSchema.parse(password);
   const passwordHash = await hashPassword(validPassword);
+  const keepHash =
+    id === actor.id && currentToken && /^[a-f0-9]{64}$/.test(currentToken)
+      ? tokenHash(currentToken)
+      : null;
   return serialized(async () => {
     const users = await readCollection("users");
     const user = users.find((item) => item.id === id);
     if (!user) throw new AppError(404, "המשתמש לא נמצא.");
-    if (id !== actor.id) {
-      const sessions = await readCollection("sessions");
-      await writeCollection(
-        "sessions",
-        sessions.filter((item) => item.userId !== id),
-      );
-    }
+    const sessions = await readCollection("sessions");
+    await writeCollection(
+      "sessions",
+      sessions.filter((item) => item.userId !== id || (keepHash !== null && item.hash === keepHash)),
+    );
     await clearRateLimit(`login:account:${user.username}`);
     const updated = { ...user, passwordHash, updatedAt: new Date().toISOString() };
     await writeCollection(
       "users",
       users.map((item) => (item.id === id ? updated : item)),
     );
-    if (id !== actor.id) {
-      invalidateSessionCache({ userId: id });
-    }
+    invalidateSessionCache({ userId: id });
     await audit(actor.id, "password-reset", "users", id);
     return publicUser(updated);
-  });
+  }, "auth");
 }
 
 export async function changeOwnPassword(
@@ -570,5 +594,5 @@ export async function changeOwnPassword(
     invalidateSessionCache({ userId });
     await audit(userId, "password-change", "users", userId);
     return publicUser(updated);
-  });
+  }, "auth");
 }

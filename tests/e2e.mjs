@@ -747,7 +747,7 @@ try {
   await worker.waitForURL("**/dashboard");
   await visible(worker.getByText("ממשק סוכן · קטלוג והצעות מחיר"));
   assert.deepEqual(await worker.locator(".app-shell > .sidebar .side-nav a").evaluateAll((items) => items.map((item) => new URL(item.href).pathname)),
-    ["/dashboard", "/quotes", "/orders", "/catalog", "/faults", "/inventory", "/customers", "/repairs", "/models", "/standards"]);
+    ["/dashboard", "/quotes", "/orders", "/catalog", "/faults"]);
   await visible(worker.locator(".app-shell > .sidebar .side-create", { hasText: "הצעת מחיר חדשה" }));
   await worker.goto("/quotes");
   await visible(heading(worker, "הצעות מחיר"));
@@ -791,10 +791,12 @@ try {
   await visible(worker.locator(".proposal-header-cta", { hasText: "מה קורה עכשיו" }));
   assert.equal(await worker.getByText("לפרטי ההצעה ולאישור").count(), 0, "Approved quote must not invite approval again");
   assert.equal((await readDb("quotes")).find((item) => item.id === createdQuote.id)?.status, "accepted");
-  // Agent cannot create or edit repairs/standards/customers via API or UI
+  // Agent cannot access or mutate staff-only modules (repairs/standards/customers/inventory)
   await api(employee.request, "POST", "/api/records/customers", { name: "חסום", store: "", phone: "0501112233", customerType: "private" }, 403);
   await api(employee.request, "PUT", "/api/records/standards/" + standardId, { ...input, version: updated.updatedAt }, 403);
+  await api(employee.request, "GET", "/api/inventory", undefined, 403);
   await worker.goto("/repairs");
+  await worker.waitForURL("**/dashboard");
   assert.equal(await link(worker, "תיקון חדש").count(), 0);
   // Agent CAN create/edit in faults module, but has no delete capability
   const agentFault = await api(employee.request, "POST", "/api/records/faults", {

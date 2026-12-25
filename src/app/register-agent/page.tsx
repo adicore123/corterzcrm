@@ -1,14 +1,16 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth/page";
 import { readCollection } from "@/lib/json-db/store";
-import { DEFAULT_AGENT_INVITE_CODE } from "@/lib/validation/models";
 import { Brand } from "@/components/brand";
 import { RegisterAgentForm } from "./register-agent-form";
 
 export const metadata: Metadata = { title: "הרשמת סוכן למערכת" };
 export const dynamic = "force-dynamic";
+
+const sha256 = (v: string) => createHash("sha256").update(v).digest();
 
 export default async function RegisterAgentPage({
   searchParams,
@@ -20,8 +22,10 @@ export default async function RegisterAgentPage({
   const query = await searchParams;
   const code = typeof query.code === "string" ? query.code.trim() : "";
   const settings = await readCollection("settings");
-  const expectedCode = settings.agentInviteToken ?? DEFAULT_AGENT_INVITE_CODE;
-  const validCode = Boolean(code && code === expectedCode);
+  const expectedCode = settings.agentInviteToken ?? process.env.CORTEZ_AGENT_INVITE_CODE?.trim();
+  const validCode = Boolean(
+    code && expectedCode && timingSafeEqual(sha256(code), sha256(expectedCode)),
+  );
 
   return <main className="login-layout">
     <section className="login-brand-panel">

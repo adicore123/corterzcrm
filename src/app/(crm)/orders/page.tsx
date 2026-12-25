@@ -39,7 +39,7 @@ export default async function OrdersPage({
   const [models, orders, customers, settings, visibleQuotes] = await Promise.all([
     catalogModels(),
     listOrdersForUser(user),
-    needCustomersSsr ? listOrderCustomers() : Promise.resolve([]),
+    needCustomersSsr ? listOrderCustomers(user) : Promise.resolve([]),
     readCollection("settings"),
     quoteId ? listQuotesForUser(user) : Promise.resolve([]),
   ]);

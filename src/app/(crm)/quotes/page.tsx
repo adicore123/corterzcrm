@@ -2,7 +2,7 @@ import { modelThumbUrl } from "@/components/record-cells";
 import { authorizedUser } from "@/lib/auth/page";
 import { getProposalHeroCutoutUrl } from "@/lib/catalog/coastal-assets";
 import { catalogModels } from "@/lib/json-db/queries";
-import { readCollection } from "@/lib/json-db/store";
+import { listOrderCustomers } from "@/lib/orders/service";
 import { listQuotesForUser } from "@/lib/quotes/service";
 import { QuoteWorkspace } from "./quote-workspace";
 
@@ -18,7 +18,7 @@ export default async function QuotesPage({
   const [models, quotes, customers, query] = await Promise.all([
     catalogModels(),
     listQuotesForUser(user),
-    readCollection("customers"),
+    listOrderCustomers(user),
     searchParams,
   ]);
   const customerIdParam = typeof query.customer === "string" ? query.customer : undefined;

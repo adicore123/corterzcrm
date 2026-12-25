@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { safeApiErrorResponse } from "@/lib/api-guard";
 import { getUser, sessionCookie } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
-import { getInventoryItem } from "@/lib/inventory/service";
+import { canViewInventory, getInventoryItem } from "@/lib/inventory/service";
 import { usesBlobStorage } from "@/lib/json-db/blob-store";
 import { usesMongoStorage } from "@/lib/json-db/mongo-client";
 import { readBlobPhoto } from "@/lib/uploads/blob-images";
@@ -19,9 +19,12 @@ export async function GET(
   try {
     const user = await getUser(request.cookies.get(sessionCookie)?.value);
     if (!user) throw new AppError(401, "יש להיכנס למערכת.");
+    if (!canViewInventory(user.role)) {
+      throw new AppError(403, "לחשבון סוכן אין הרשאת גישה לתמונות המלאי.");
+    }
 
     const { id, photoId } = await context.params;
-    const item = await getInventoryItem(id);
+    const item = await getInventoryItem(id, user);
     const parsedPhotoId = uuid.parse(photoId);
     if (!item.photo || item.photo.id !== parsedPhotoId) {
       throw new AppError(404, "התמונה לא נמצאה.");

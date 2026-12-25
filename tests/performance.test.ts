@@ -325,9 +325,14 @@ test("hasAnyUsers fast-path and GET /api/orders/customers lazy endpoint work cle
     await saveRecord(
       "customers",
       undefined,
-      { customerType: "store", name: "יוסי לוי", store: "אופני הצפון", phone: "052-3334455" },
+      { customerType: "store", name: "לקוח מעבדה פרטי", store: "מעבדה", phone: "050-1112233" },
       [],
       admin,
+    );
+    const { createCustomerFromOrderForm } = await import("../src/lib/orders/service");
+    await createCustomerFromOrderForm(
+      { customerType: "store", name: "יוסי לוי", store: "אופני הצפון", phone: "052-3334455" },
+      agent,
     );
 
     const { GET } = await import("../src/app/api/orders/customers/route");
@@ -337,7 +342,7 @@ test("hasAnyUsers fast-path and GET /api/orders/customers lazy endpoint work cle
     const unauthRes = await GET(new NextRequest("http://localhost:3000/api/orders/customers"));
     assert.equal(unauthRes.status, 401);
 
-    // Authenticated agent receives customer options
+    // Authenticated agent receives ONLY their own scoped customer options (not unrelated lab customers)
     const agentSession = await login(agent.username, "12345");
     const authReq = new NextRequest("http://localhost:3000/api/orders/customers", {
       headers: { Cookie: `cortez_session=${agentSession.token}` },

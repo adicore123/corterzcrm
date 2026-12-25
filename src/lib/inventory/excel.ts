@@ -23,8 +23,20 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+function stripIllegalXmlChars(value: string): string {
+  return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "");
+}
+
+export function sanitizeExcelUserText(value: string): string {
+  const clean = stripIllegalXmlChars(value);
+  if (/^[=+\-@\t\r]/.test(clean)) {
+    return `'${clean}`;
+  }
+  return clean;
+}
+
 function escapeXml(value: string): string {
-  return value
+  return stripIllegalXmlChars(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -158,7 +170,7 @@ export function buildInventoryExcelBuffer(items: readonly InventoryItem[]): Buff
 
     const cells = [
       numberCell(`A${rowNum}`, idx + 1, 2),
-      textCell(`B${rowNum}`, item.name, 0),
+      textCell(`B${rowNum}`, sanitizeExcelUserText(item.name), 0),
       costShekels !== null ? numberCell(`C${rowNum}`, costShekels, 3) : textCell(`C${rowNum}`, "—", 2),
       numberCell(`D${rowNum}`, item.quantity, 2),
       lineTotalShekels !== null

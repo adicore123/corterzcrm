@@ -34,9 +34,94 @@ function modelOgCacheKey(model: CatalogModel): string {
   return `${model.id}|${model.updatedAt}|${model.photos[0]?.id ?? ""}|${model.imageUrl ?? ""}`;
 }
 
+const MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024;
+
+function isAllowedRemoteCatalogUrl(raw: string): URL | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host === "cortez.co.il" && parsed.pathname.startsWith("/wp-content/uploads/")) {
+    return parsed;
+  }
+  return null;
+}
+
+async function fetchSafeRemoteImage(rawUrl: string): Promise<Buffer | null> {
+  let target = isAllowedRemoteCatalogUrl(rawUrl);
+  if (!target) return null;
+
+  for (let hop = 0; hop < 2; hop++) {
+    const res = await fetch(target.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(6000),
+      headers: { Accept: "image/*" },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) return null;
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(loc, target);
+      } catch {
+        return null;
+      }
+      const validated = isAllowedRemoteCatalogUrl(nextUrl.toString());
+      if (!validated) return null;
+      target = validated;
+      continue;
+    }
+    if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!ct.startsWith("image/")) return null;
+    if (Number(res.headers.get("content-length")) > MAX_REMOTE_IMAGE_BYTES) return null;
+
+    const reader = res.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.length;
+        if (total > MAX_REMOTE_IMAGE_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          return null;
+        }
+        chunks.push(part.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (total === 0) return null;
+    return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  }
+  return null;
+}
+
+async function readSafePublicFile(relativeWebPath: string): Promise<Buffer | null> {
+  if (!relativeWebPath.startsWith("/")) return null;
+  const publicRoot = path.resolve(process.cwd(), "public");
+  const cleanRel = relativeWebPath.split("?")[0]?.split("#")[0] ?? "";
+  const resolved = path.resolve(publicRoot, "." + cleanRel);
+  if (resolved !== publicRoot && !resolved.startsWith(publicRoot + path.sep)) {
+    return null;
+  }
+  try {
+    return await readFile(resolved);
+  } catch {
+    return null;
+  }
+}
+
 async function loadOriginalCatalogImageBytes(model: CatalogModel): Promise<Buffer | null> {
-  // 1. Prefer custom CRM-uploaded model photo if present
-  if (model.photos.length > 0) {
+  // 1. Prefer custom CRM-uploaded model photo ONLY when the model is published
+  if (model.published !== false && model.photos.length > 0) {
     const firstPhoto = model.photos[0];
     try {
       const data = usesMongoStorage()
@@ -53,43 +138,26 @@ async function loadOriginalCatalogImageBytes(model: CatalogModel): Promise<Buffe
     }
   }
 
-  // 2. Original catalog image (model.imageUrl from cortez.co.il or local path)
+  // 2. Original catalog image (strictly allowlisted cortez.co.il uploads or safe /public path)
   const primaryUrl = model.imageUrl?.trim() || model.galleryUrls?.[0]?.trim();
   if (primaryUrl) {
     if (primaryUrl.startsWith("https://") || primaryUrl.startsWith("http://")) {
       try {
-        const res = await fetch(primaryUrl, {
-          signal: AbortSignal.timeout(8000),
-          headers: { Accept: "image/*" },
-        });
-        if (res.ok) {
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length > 0) {
-            return buf;
-          }
-        }
+        const buf = await fetchSafeRemoteImage(primaryUrl);
+        if (buf && buf.length > 0) return buf;
       } catch {
         // Fall through to local catalog exhibit
       }
     } else if (primaryUrl.startsWith("/")) {
-      try {
-        const diskPath = path.join(process.cwd(), "public", primaryUrl.replace(/^\//, ""));
-        return await readFile(diskPath);
-      } catch {
-        // Fall through to local catalog exhibit
-      }
+      const localBuf = await readSafePublicFile(primaryUrl);
+      if (localBuf && localBuf.length > 0) return localBuf;
     }
   }
 
   // 3. Offline / fallback to local catalog studio exhibit image
   const exhibitPath = getProposalHeroCutoutUrl(model);
   if (exhibitPath && exhibitPath.startsWith("/")) {
-    try {
-      const diskPath = path.join(process.cwd(), "public", exhibitPath.replace(/^\//, ""));
-      return await readFile(diskPath);
-    } catch {
-      return null;
-    }
+    return await readSafePublicFile(exhibitPath);
   }
 
   return null;
