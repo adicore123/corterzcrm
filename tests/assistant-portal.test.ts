@@ -269,6 +269,66 @@ test("assistant portal auth, PIN 5252, token/PIN rotation invalidation, safe too
     }
     assert.ok(max6UnlockReply.text.includes("P08"));
     assert.ok(max6UnlockReply.text.includes("7 שניות"));
+
+    // 10. Typo tolerance ("מקש 6" -> MAX 6), technical synonyms ("קונטרולר" -> "בקר"), comparison, budget advisor, multi-turn memory, and attachment auth
+    const typoReply = await runLocalAssistant([
+      { id: "m6", role: "user", parts: [{ type: "text", text: "איך פותחים הגבלה במקש 6?" }] },
+    ]);
+    assert.equal(typoReply.toolCalls[0]?.toolName, "searchFaultGuides");
+    assert.ok(typoReply.text.includes("P08"));
+
+    const synonymInvReply = await runLocalAssistant([
+      { id: "m7", role: "user", parts: [{ type: "text", text: "כמה יחידות יש במלאי של קונטרולר 48V?" }] },
+    ]);
+    assert.equal(synonymInvReply.toolCalls[0]?.toolName, "searchInventoryStock");
+    assert.ok(synonymInvReply.text.includes("14"));
+
+    const compareReply = await runLocalAssistant([
+      { id: "m8", role: "user", parts: [{ type: "text", text: "תשווה בין מקס 6 לסופרה 4" }] },
+    ]);
+    assert.equal(compareReply.toolCalls[0]?.toolName, "compareCatalogModels");
+    if (compareReply.toolCalls[0]?.toolName === "compareCatalogModels") {
+      assert.ok(compareReply.toolCalls[0].output.left);
+      assert.ok(compareReply.toolCalls[0].output.right);
+    }
+
+    const budgetReply = await runLocalAssistant([
+      { id: "m9", role: "user", parts: [{ type: "text", text: "אופניים מומלצים עד 5500 ש״ח" }] },
+    ]);
+    assert.equal(budgetReply.toolCalls[0]?.toolName, "searchCatalogModels");
+    if (budgetReply.toolCalls[0]?.toolName === "searchCatalogModels") {
+      assert.ok(
+        budgetReply.toolCalls[0].output.models.every((m) => typeof m.msrp === "number" && m.msrp <= 5500),
+      );
+    }
+
+    const followUpReply = await runLocalAssistant([
+      { id: "m10", role: "user", parts: [{ type: "text", text: "מדריך מקס 6" }] },
+      {
+        id: "m11",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-searchFaultGuides",
+            toolCallId: "tc-1",
+            state: "output-available",
+            input: { query: "מקס 6" },
+            output: max6UnlockReply.toolCalls[0]?.output,
+          } as never,
+        ],
+      },
+      { id: "m12", role: "user", parts: [{ type: "text", text: "איך פותחים הגבלה?" }] },
+    ]);
+    assert.ok(followUpReply.text.includes("P08"));
+
+    const { GET: attachmentGet } = await import(
+      "../src/app/api/assistant/media/fault-attachment/[faultId]/[attachmentId]/route"
+    );
+    const unauthAttRes = await attachmentGet(
+      new NextRequest(`http://localhost/api/assistant/media/fault-attachment/${faultId}/${randomUUID()}`),
+      { params: Promise.resolve({ faultId, attachmentId: randomUUID() }) },
+    );
+    assert.equal(unauthAttRes.status, 401);
   } finally {
     if (prevDir === undefined) delete process.env.CORTEZ_STORAGE_DIR;
     else process.env.CORTEZ_STORAGE_DIR = prevDir;

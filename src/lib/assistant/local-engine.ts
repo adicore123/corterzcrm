@@ -1,13 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { createUIMessageStream, type UIMessage } from "ai";
 import {
+  extractComparisonPair,
+  extractMaxBudgetShekels,
+  extractMentionedComponents,
+  stripHebrewPrefix,
+} from "./nlp";
+import {
+  runCompareCatalogModels,
   runSearchCatalogModels,
   runSearchFaultGuides,
   runSearchInventoryStock,
   type CatalogModelSearchOutput,
   type FaultGuideSearchOutput,
   type InventorySearchOutput,
+  type ModelComparisonOutput,
 } from "./tools";
+
+export type FollowUpsOutput = {
+  prompts: string[];
+};
 
 export type LocalToolInvocation =
   | {
@@ -17,13 +29,28 @@ export type LocalToolInvocation =
     }
   | {
       toolName: "searchInventoryStock";
-      input: { query?: string };
+      input: { query?: string; status?: "in_stock" | "low_stock" | "out_of_stock" };
       output: InventorySearchOutput;
     }
   | {
       toolName: "searchCatalogModels";
-      input: { query?: string; device?: string };
+      input: {
+        query?: string;
+        device?: string;
+        maxPrice?: number;
+        sortBy?: "name" | "price_asc" | "price_desc" | "range_desc" | "weight_asc";
+      };
       output: CatalogModelSearchOutput;
+    }
+  | {
+      toolName: "compareCatalogModels";
+      input: { leftQuery: string; rightQuery: string };
+      output: ModelComparisonOutput;
+    }
+  | {
+      toolName: "suggestFollowUps";
+      input: Record<string, never>;
+      output: FollowUpsOutput;
     };
 
 export type LocalAssistantReply = {
@@ -43,6 +70,9 @@ const STOP_WORDS = new Set([
   "איזה",
   "כמה",
   "של",
+  "שלו",
+  "שלה",
+  "שלהם",
   "על",
   "את",
   "לי",
@@ -95,6 +125,7 @@ const STOP_WORDS = new Set([
   "טכני",
   "מחיר",
   "מחירון",
+  "עולה",
   "הוראות",
   "פתיחת",
   "פתיחה",
@@ -104,6 +135,11 @@ const STOP_WORDS = new Set([
   "ההגבלה",
   "תמונה",
   "תמונות",
+  "סרטון",
+  "סרטונים",
+  "קובץ",
+  "קבצים",
+  "מדריך",
   "שלח",
   "תשלח",
   "קורטז",
@@ -117,6 +153,34 @@ const STOP_WORDS = new Set([
   "הוא",
   "היא",
   "הם",
+  "הכי",
+  "מומלץ",
+  "מומלצים",
+  "מתאים",
+  "טוב",
+  "טובים",
+  "זול",
+  "יקר",
+  "ארוך",
+  "קל",
+  "חזק",
+  "עד",
+  "מתחת",
+  "תקציב",
+  "שח",
+  "ש״ח",
+  "שקל",
+  "שקלים",
+  "אזל",
+  "אזלו",
+  "נמוך",
+  "חסר",
+  "חסרים",
+  "זמין",
+  "זמינים",
+  "חלקי",
+  "חילוף",
+  "חלקים",
 ]);
 
 const SENSITIVE_PATTERN =
@@ -126,15 +190,15 @@ const GREETING_PATTERN =
   /^(היי|הי|שלום|אהלן|בוקר\s*טוב|ערב\s*טוב|מה\s*קורה|מה\s*נשמע|עזרה|help|hi|hello)[!?.?\s]*$/i;
 
 const FAULT_INTENT_PATTERN =
-  /(תקל|קוד|שגיא|פתיח|פותח|לפתוח|הגבל|מהירות|ביטול\s*הגבל|להוריד\s*הגבל|איפוס|מהבהב|לא\s*עובד|לא\s*נוסע|לא\s*נדלק|סרטון|אבחון|בעי)/i;
+  /(תקל|קוד|שגיא|פתיח|פותח|לפתוח|הגבל|מהירות|ביטול\s*הגבל|להוריד\s*הגבל|איפוס|מהבהב|לא\s*עובד|לא\s*נוסע|לא\s*נדלק|סרטון|אבחון|בעי|מדריך|הערות)/i;
 
 const UNLOCK_INTENT_PATTERN = /(פתיח|פותח|לפתוח|הגבל|מהירות|ביטול\s*הגבל|להוריד\s*הגבל)/i;
 
 const INVENTORY_INTENT_PATTERN =
-  /(מלאי|יחידות|כמה\s*יש|נשאר|אזל|מחסן|חלקי\s*חילוף|פריטים?\s*במלאי|זמין\s*במלאי|זמינות)/i;
+  /(מלאי|יחידות|כמה\s*יש|נשאר|אזל|מחסן|חלקי\s*חילוף|חלקים|פריטים?\s*במלאי|זמין\s*במלאי|זמינות|חסר\s*במלאי)/i;
 
 const MODEL_INTENT_PATTERN =
-  /(קטלוג|מפרט|מחירון|מחיר|טווח|משקל|מידות|קיפול|דגמים|אופניים|קורקינט)/i;
+  /(קטלוג|מפרט|מחירון|מחיר|עולה|טווח|משקל|מידות|קיפול|דגמים|אופניים|קורקינט|מומלץ|תקציב|הכי\s*זול|הכי\s*קל|הכי\s*חזק)/i;
 
 function extractMessageText(message: UIMessage): string {
   if (!Array.isArray(message.parts)) return "";
@@ -157,13 +221,6 @@ function extractErrorCode(text: string): string | undefined {
   return undefined;
 }
 
-function stripHebrewPrefix(token: string): string {
-  // Strip common single-letter Hebrew prefixes attached with hyphen (e.g. ב-MAX, ל-X3, של-MAX)
-  const hyphen = token.match(/^[בלמהושכ]-(.+)$/);
-  if (hyphen) return hyphen[1];
-  return token;
-}
-
 function extractKeywords(text: string, errorCode?: string): string[] {
   const cleaned = text
     .replace(/[?!.,:;"'()[\]{}]/g, " ")
@@ -182,6 +239,58 @@ function extractKeywords(text: string, errorCode?: string): string[] {
   });
 }
 
+/**
+ * Inspects previous assistant tool outputs (from newest to oldest) to track the active Cortez model
+ * in multi-turn conversations (e.g. user asks about MAX 6, then asks "ומה קודי התקלה שלו?").
+ */
+function findActiveModelInHistory(messages: UIMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role !== "assistant" || !Array.isArray(msg.parts)) continue;
+    for (const part of msg.parts) {
+      if (!part || typeof part !== "object" || !("type" in part)) continue;
+      const typed = part as { type: string; state?: string; output?: unknown };
+      if (typed.state !== "output-available" || !typed.output || typeof typed.output !== "object") continue;
+
+      if (typed.type === "tool-searchFaultGuides") {
+        const out = typed.output as FaultGuideSearchOutput;
+        if (out.guides?.length === 1 && out.guides[0]?.model) {
+          return out.guides[0].model;
+        }
+      }
+      if (typed.type === "tool-searchCatalogModels") {
+        const out = typed.output as CatalogModelSearchOutput;
+        if (out.models?.length === 1 && out.models[0]?.name) {
+          return out.models[0].name;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function detectInventoryStatusFilter(text: string): "in_stock" | "low_stock" | "out_of_stock" | undefined {
+  if (/(אזל|חסר|אין\s*במלאי|נגמר)/i.test(text)) return "out_of_stock";
+  if (/(מלאי\s*נמוך|עומד\s*להיגמר|כמעט\s*נגמר)/i.test(text)) return "low_stock";
+  return undefined;
+}
+
+function detectDeviceFilter(text: string): string | undefined {
+  const hasScooter = /קורקינט/i.test(text);
+  const hasBike = /אופניים|אופני/i.test(text);
+  if (hasScooter && !hasBike) return "קורקינט חשמלי";
+  if (hasBike && !hasScooter) return "אופניים חשמליים";
+  return undefined;
+}
+
+function detectModelSort(text: string): "name" | "price_asc" | "price_desc" | "range_desc" | "weight_asc" {
+  if (/(הכי\s*זול|זולים|מחיר\s*נמוך)/i.test(text)) return "price_asc";
+  if (/(הכי\s*יקר|פרימיום|הכי\s*חזק)/i.test(text)) return "price_desc";
+  if (/(טווח\s*ארוך|הכי\s*רחוק|טווח\s*גדול|ק״מ)/i.test(text)) return "range_desc";
+  if (/(הכי\s*קל|קל\s*משקל|קלים)/i.test(text)) return "weight_asc";
+  return "name";
+}
+
 async function smartSearchFaults(
   keywords: string[],
   errorCode?: string,
@@ -192,7 +301,6 @@ async function smartSearchFaults(
   let output = await runSearchFaultGuides(primaryInput);
 
   if (output.totalMatches === 0 && keywords.length > 1) {
-    // Try each keyword individually (e.g. model name mixed with extra words)
     for (const kw of keywords) {
       const attempt = await runSearchFaultGuides({ modelName: kw, errorCode });
       if (attempt.totalMatches > 0) {
@@ -222,52 +330,28 @@ async function smartSearchFaults(
 
 async function smartSearchInventory(
   keywords: string[],
+  status?: "in_stock" | "low_stock" | "out_of_stock",
   allFallback = false,
-): Promise<{ input: { query?: string }; output: InventorySearchOutput }> {
+): Promise<{ input: { query?: string; status?: "in_stock" | "low_stock" | "out_of_stock" }; output: InventorySearchOutput }> {
   const query = keywords.join(" ").trim() || undefined;
-  let output = await runSearchInventoryStock({ query });
+  let output = await runSearchInventoryStock({ query, status });
 
   if (output.totalMatches === 0 && keywords.length > 1) {
     for (const kw of keywords) {
       if (kw.length < 2) continue;
-      const attempt = await runSearchInventoryStock({ query: kw });
+      const attempt = await runSearchInventoryStock({ query: kw, status });
       if (attempt.totalMatches > 0) {
-        return { input: { query: kw }, output: attempt };
+        return { input: { query: kw, status }, output: attempt };
       }
     }
   }
 
   if (output.totalMatches === 0 && allFallback) {
-    output = await runSearchInventoryStock({});
-    return { input: {}, output };
+    output = await runSearchInventoryStock({ status });
+    return { input: { status }, output };
   }
 
-  return { input: { query }, output };
-}
-
-async function smartSearchModels(
-  keywords: string[],
-  allFallback = false,
-): Promise<{ input: { query?: string }; output: CatalogModelSearchOutput }> {
-  const query = keywords.join(" ").trim() || undefined;
-  let output = await runSearchCatalogModels({ query });
-
-  if (output.totalMatches === 0 && keywords.length > 1) {
-    for (const kw of keywords) {
-      if (kw.length < 2) continue;
-      const attempt = await runSearchCatalogModels({ query: kw });
-      if (attempt.totalMatches > 0) {
-        return { input: { query: kw }, output: attempt };
-      }
-    }
-  }
-
-  if (output.totalMatches === 0 && allFallback) {
-    output = await runSearchCatalogModels({});
-    return { input: {}, output };
-  }
-
-  return { input: { query }, output };
+  return { input: { query, status }, output };
 }
 
 function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): string {
@@ -277,6 +361,7 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
 
   const lines: string[] = [];
   const totalPhotos = output.guides.reduce((sum, g) => sum + g.photos.length, 0);
+  const totalAttachments = output.guides.reduce((sum, g) => sum + g.attachments.length, 0);
 
   if (output.guides.length === 1) {
     const g = output.guides[0];
@@ -286,7 +371,7 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
       lines.push(`\nהוראות פתיחת הגבלה — ${g.model}:\n${g.unlockInstructions}`);
     } else if (g.commonFaults.length > 0) {
       lines.push(`\nנמצאו ${g.commonFaults.length} תקלות רלוונטיות (מוצגות בפירוט בכרטיסייה למטה):`);
-      for (const f of g.commonFaults.slice(0, 5)) {
+      for (const f of g.commonFaults.slice(0, 6)) {
         const codePart = f.code ? `[${f.code}] ` : "";
         const solPart = f.solution ? ` — פתרון: ${f.solution}` : "";
         lines.push(`• ${codePart}${f.title}${solPart}`);
@@ -296,6 +381,9 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
       }
     } else if (g.unlockInstructions) {
       lines.push(`\nהוראות פתיחת הגבלה:\n${g.unlockInstructions}`);
+    }
+    if (g.notes) {
+      lines.push(`\nהערות טכניות:\n${g.notes}`);
     }
   } else {
     const unlockGuides = focusUnlock
@@ -315,14 +403,17 @@ function summarizeFaults(output: FaultGuideSearchOutput, focusUnlock: boolean): 
     }
   }
 
-  if (totalPhotos > 0) {
-    lines.push(`\nצירפתי כאן ${totalPhotos} תמונות מהמאגר — אפשר ללחוץ על כל תמונה להגדלה.`);
+  const mediaParts: string[] = [];
+  if (totalPhotos > 0) mediaParts.push(`${totalPhotos} תמונות`);
+  if (totalAttachments > 0) mediaParts.push(`${totalAttachments} קבצים/סרטונים`);
+  if (mediaParts.length > 0) {
+    lines.push(`\nצירפתי כאן ${mediaParts.join(" ו-")} מהמאגר בכרטיסייה למטה.`);
   }
 
   return lines.join("\n");
 }
 
-function summarizeInventory(output: InventorySearchOutput): string {
+function summarizeInventory(output: InventorySearchOutput, prefix?: string): string {
   if (output.items.length === 0) {
     return "לא נמצאו פריטים תואמים במלאי.";
   }
@@ -331,55 +422,84 @@ function summarizeInventory(output: InventorySearchOutput): string {
     low_stock: "מלאי נמוך",
     out_of_stock: "אזל מהמלאי",
   };
-  const lines: string[] = [
-    output.totalMatches === 1
-      ? `מצאתי את הפריט במלאי:`
-      : `נמצאו ${output.totalMatches} פריטים במלאי:`,
-  ];
+  const header =
+    prefix ??
+    (output.totalMatches === 1
+      ? "מצאתי את הפריט במלאי:"
+      : `נמצאו ${output.totalMatches} פריטים במלאי:`);
+  const lines: string[] = [header];
   for (const item of output.items.slice(0, 10)) {
     lines.push(`• ${item.name} — ${item.quantity} יח׳ (${statusHe[item.status] ?? item.status})`);
-  }
-  const withPhotos = output.items.filter((i) => Boolean(i.photoUrl)).length;
-  if (withPhotos > 0) {
-    lines.push(`\nצירפתי את תמונות הפריטים מהמלאי בכרטיסיות למטה.`);
   }
   return lines.join("\n");
 }
 
-function summarizeModels(output: CatalogModelSearchOutput): string {
+function summarizeModels(output: CatalogModelSearchOutput, advisorNote?: string): string {
   if (output.models.length === 0) {
-    return "לא נמצאו דגמים תואמים בקטלוג.";
+    return "לא נמצאו דגמים תואמים בקטלוג לפי הסינון שביקשת.";
   }
   const lines: string[] = [
-    output.totalMatches === 1
-      ? `מצאתי את הדגם בקטלוג:`
-      : `נמצאו ${output.totalMatches} דגמים בקטלוג:`,
+    advisorNote ??
+      (output.totalMatches === 1
+        ? "מצאתי את הדגם בקטלוג:"
+        : `נמצאו ${output.totalMatches} דגמים מתאימים בקטלוג:`),
   ];
   for (const m of output.models.slice(0, 6)) {
     const price = typeof m.msrp === "number" ? ` · מחירון ₪${m.msrp.toLocaleString("he-IL")}` : "";
-    lines.push(`• ${m.name} (${m.device})${price}`);
-  }
-  const totalPhotos = output.models.reduce((sum, m) => sum + m.photos.length, 0);
-  if (totalPhotos > 0) {
-    lines.push(`\nתמונות הדגמים והמפרט מוצגות בכרטיסיות למטה.`);
+    const range = typeof m.metrics?.rangeKm === "number" ? ` · טווח ${m.metrics.rangeKm} ק״מ` : "";
+    lines.push(`• ${m.name} (${m.device})${price}${range}`);
   }
   return lines.join("\n");
+}
+
+function buildFollowUps(
+  toolCalls: LocalToolInvocation[],
+  activeModel?: string,
+): string[] {
+  const prompts: string[] = [];
+
+  const faultCall = toolCalls.find((c) => c.toolName === "searchFaultGuides");
+  const modelCall = toolCalls.find((c) => c.toolName === "searchCatalogModels");
+
+  const focusModel =
+    (faultCall?.toolName === "searchFaultGuides" && faultCall.output.guides.length === 1
+      ? faultCall.output.guides[0].model
+      : undefined) ??
+    (modelCall?.toolName === "searchCatalogModels" && modelCall.output.models.length === 1
+      ? modelCall.output.models[0].name
+      : undefined) ??
+    activeModel;
+
+  if (focusModel) {
+    prompts.push(`איך פותחים הגבלה ב-${focusModel}?`);
+    prompts.push(`כל קודי התקלה של ${focusModel}`);
+    prompts.push(`מפרט ומחיר של ${focusModel}`);
+    prompts.push(`אילו חלקים במלאי יש ל-${focusModel}?`);
+  } else {
+    prompts.push("מה אזל או במלאי נמוך כרגע?");
+    prompts.push("אילו דגמים יש עם הוראות פתיחת הגבלה?");
+    prompts.push("אופניים מומלצים עד 5500 ש״ח");
+  }
+
+  return prompts.slice(0, 4);
 }
 
 export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAssistantReply> {
   const userMessages = messages.filter((m) => m.role === "user");
-  const latestText = extractMessageText(userMessages[userMessages.length - 1] ?? { id: "", role: "user", parts: [] });
+  const latestText = extractMessageText(
+    userMessages[userMessages.length - 1] ?? { id: "", role: "user", parts: [] },
+  );
 
   if (!latestText) {
     return {
-      text: "אפשר לשאול אותי על קודי תקלה של כל דגם, הוראות פתיחת הגבלה, זמינות וכמות יחידות במלאי או מפרט דגמים.",
+      text: "אפשר לשאול אותי על קודי תקלה של כל דגם, הוראות פתיחת הגבלה, זמינות וכמות יחידות במלאי, השוואת דגמים או מפרט.",
       toolCalls: [],
     };
   }
 
   if (SENSITIVE_PATTERN.test(latestText)) {
     return {
-      text: "בפורטל הסוכנים אין גישה למחירי עלות, שווי מחסן, פרטי לקוחות או כרטיסי תיקון פרטיים.\nאפשר לשאול אותי חופשי על תקלות נפוצות וקודי שגיאה, הוראות פתיחת הגבלה, כמות יחידות במלאי וקטלוג הדגמים (כולל תמונות).",
+      text: "בפורטל הסוכנים אין גישה למחירי עלות, שווי מחסן, פרטי לקוחות או כרטיסי תיקון פרטיים.\nאפשר לשאול אותי חופשי על תקלות נפוצות וקודי שגיאה, הוראות פתיחת הגבלה, כמות יחידות במלאי, השוואת דגמים וקטלוג (כולל תמונות וסרטונים).",
       toolCalls: [],
     };
   }
@@ -391,27 +511,86 @@ export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAss
       runSearchCatalogModels({}),
     ]);
     return {
-      text: `שלום! אני הסוכן החכם של Cortez.\nכרגע זמינים אצלי במאגר ${faults.totalMatches} מדריכי תקלות, ${inv.totalMatches} פריטי מלאי ו-${models.totalMatches} דגמים בקטלוג.\n\nאפשר לשאול אותי למשל:\n• מה קודי התקלה של דגם מסוים?\n• כמה יחידות יש במלאי מפריט מסוים?\n• איך פותחים הגבלה בדגם?\n• מה המפרט והמחיר של דגם?`,
-      toolCalls: [],
+      text: `שלום! אני הסוכן החכם של Cortez.\nכרגע זמינים אצלי במאגר ${faults.totalMatches} מדריכי תקלות, ${inv.totalMatches} פריטי מלאי ו-${models.totalMatches} דגמים בקטלוג.\n\nאפשר לשאול אותי למשל:\n• איך פותחים הגבלה במקס 6?\n• מה קוד תקלה E07? (בודק גם חלקי חילוף במלאי)\n• תשווה בין מקס 6 לסופרה 4\n• מה אזל או במלאי נמוך כרגע?`,
+      toolCalls: [
+        {
+          toolName: "suggestFollowUps",
+          input: {},
+          output: {
+            prompts: [
+              "איך פותחים הגבלה במקס 6?",
+              "מה אזל או במלאי נמוך כרגע?",
+              "תשווה בין מקס 6 לסופרה 4",
+              "אופניים מומלצים עד 5500 ש״ח",
+            ],
+          },
+        },
+      ],
     };
   }
 
-  const errorCode = extractErrorCode(latestText);
-  let keywords = extractKeywords(latestText, errorCode);
-
-  // Carry over model/item context from previous user turn if the current question has no specific keywords
-  if (keywords.length === 0 && !errorCode && userMessages.length >= 2) {
-    const prevText = extractMessageText(userMessages[userMessages.length - 2]);
-    const prevKeywords = extractKeywords(prevText);
-    if (prevKeywords.length > 0 && prevKeywords.length <= 3) {
-      keywords = prevKeywords;
+  // 1. Head-to-head model comparison
+  const comparisonPair = extractComparisonPair(latestText);
+  if (comparisonPair) {
+    const [leftQuery, rightQuery] = comparisonPair;
+    const compOutput = await runCompareCatalogModels({ leftQuery, rightQuery });
+    if (compOutput.left && compOutput.right) {
+      const lines = [
+        `השוואה בין ${compOutput.left.name} ל-${compOutput.right.name}:`,
+        ...compOutput.highlights.map((h) => `• ${h}`),
+        "\nפירוט המפרט, המחירים והתמונות מופיעים בכרטיסיית ההשוואה למטה.",
+      ];
+      return {
+        text: lines.join("\n"),
+        toolCalls: [
+          {
+            toolName: "compareCatalogModels",
+            input: { leftQuery, rightQuery },
+            output: compOutput,
+          },
+          {
+            toolName: "suggestFollowUps",
+            input: {},
+            output: {
+              prompts: [
+                `איך פותחים הגבלה ב-${compOutput.left.name}?`,
+                `איך פותחים הגבלה ב-${compOutput.right.name}?`,
+                `קודי תקלה של ${compOutput.left.name}`,
+              ],
+            },
+          },
+        ],
+      };
     }
+  }
+
+  const errorCode = extractErrorCode(latestText);
+  const maxBudget = extractMaxBudgetShekels(latestText);
+  const deviceFilter = detectDeviceFilter(latestText);
+  const invStatusFilter = detectInventoryStatusFilter(latestText);
+  const activeModel = findActiveModelInHistory(messages.slice(0, -1));
+
+  let keywords = extractKeywords(latestText, errorCode);
+  // Strip pure budget numbers from keywords when budget filter was already extracted
+  if (maxBudget !== undefined) {
+    keywords = keywords.filter((kw) => kw !== String(maxBudget));
+  }
+  // Strip device words when deviceFilter was already extracted
+  if (deviceFilter) {
+    keywords = keywords.filter((kw) => !/^(אופניים|אופני|קורקינט|חשמליים|חשמלי)$/i.test(kw));
+  }
+
+  // Multi-turn memory: if the user asked a follow-up with no model/item name (e.g. "ומה קודי התקלה שלו?"), inject activeModel!
+  let usedActiveModel = false;
+  if (keywords.length === 0 && !errorCode && !maxBudget && !invStatusFilter && !deviceFilter && activeModel) {
+    keywords = [activeModel];
+    usedActiveModel = true;
   }
 
   const wantsFaults = Boolean(errorCode) || FAULT_INTENT_PATTERN.test(latestText);
   const wantsUnlock = UNLOCK_INTENT_PATTERN.test(latestText);
-  const wantsInventory = INVENTORY_INTENT_PATTERN.test(latestText);
-  const wantsModels = MODEL_INTENT_PATTERN.test(latestText);
+  const wantsInventory = Boolean(invStatusFilter) || INVENTORY_INTENT_PATTERN.test(latestText);
+  const wantsModels = Boolean(maxBudget) || Boolean(deviceFilter) || MODEL_INTENT_PATTERN.test(latestText);
 
   const toolCalls: LocalToolInvocation[] = [];
   const sections: string[] = [];
@@ -420,20 +599,65 @@ export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAss
     const res = await smartSearchFaults(keywords, errorCode, keywords.length === 0);
     toolCalls.push({ toolName: "searchFaultGuides", input: res.input, output: res.output });
     sections.push(summarizeFaults(res.output, wantsUnlock));
+
+    // Cross-Module Intelligence: when a specific fault/guide is found, check if mentioned replacement parts are in stock!
+    if (res.output.guides.length === 1 && res.output.guides[0].commonFaults.length > 0 && !wantsUnlock) {
+      const faultText = res.output.guides[0].commonFaults
+        .map((f) => `${f.title} ${f.symptoms} ${f.solution}`)
+        .join(" ");
+      const components = extractMentionedComponents(faultText);
+      if (components.length > 0) {
+        for (const comp of components.slice(0, 2)) {
+          const partRes = await runSearchInventoryStock({ query: comp });
+          if (partRes.totalMatches > 0) {
+            toolCalls.push({
+              toolName: "searchInventoryStock",
+              input: { query: comp },
+              output: partRes,
+            });
+            sections.push(
+              summarizeInventory(partRes, `חלקי חילוף רלוונטיים במלאי (${comp}):`),
+            );
+            break;
+          }
+        }
+      }
+    }
   } else if (wantsInventory && !wantsFaults) {
-    const res = await smartSearchInventory(keywords, keywords.length === 0);
+    // If follow-up asked "יש לו בקר במלאי?" with activeModel + component, keep keywords clean
+    const res = await smartSearchInventory(
+      keywords,
+      invStatusFilter,
+      keywords.length === 0 || Boolean(invStatusFilter),
+    );
     toolCalls.push({ toolName: "searchInventoryStock", input: res.input, output: res.output });
     sections.push(summarizeInventory(res.output));
   } else if (wantsModels && !wantsFaults && !wantsInventory) {
-    const res = await smartSearchModels(keywords, keywords.length === 0);
-    toolCalls.push({ toolName: "searchCatalogModels", input: res.input, output: res.output });
-    sections.push(summarizeModels(res.output));
+    const sortBy = detectModelSort(latestText);
+    const query = keywords.join(" ").trim() || undefined;
+    const modelInput = { query, device: deviceFilter, maxPrice: maxBudget, sortBy };
+    const modelOutput = await runSearchCatalogModels(modelInput);
+    toolCalls.push({ toolName: "searchCatalogModels", input: modelInput, output: modelOutput });
+    const advisorNote = maxBudget
+      ? `הנה הדגמים שמתאימים לתקציב של עד ₪${maxBudget.toLocaleString("he-IL")}:`
+      : sortBy === "range_desc"
+        ? "הדגמים המובילים לפי טווח נסיעה:"
+        : sortBy === "weight_asc"
+          ? "הדגמים הקלים ביותר בקטלוג:"
+          : sortBy === "price_asc"
+            ? "הדגמים המשתלמים ביותר לפי מחירון:"
+            : undefined;
+    sections.push(summarizeModels(modelOutput, advisorNote));
   } else {
-    // Broad or combined question: search all 3 domains in parallel
+    // Broad or combined question: search across all 3 modules in parallel
     const [faultRes, invRes, modelRes] = await Promise.all([
       smartSearchFaults(keywords, errorCode, false),
-      smartSearchInventory(keywords, false),
-      smartSearchModels(keywords, false),
+      smartSearchInventory(keywords, invStatusFilter, false),
+      runSearchCatalogModels({
+        query: keywords.join(" ").trim() || undefined,
+        device: deviceFilter,
+        maxPrice: maxBudget,
+      }),
     ]);
 
     if (faultRes.output.totalMatches > 0) {
@@ -444,13 +668,17 @@ export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAss
       toolCalls.push({ toolName: "searchInventoryStock", input: invRes.input, output: invRes.output });
       sections.push(summarizeInventory(invRes.output));
     }
-    if (modelRes.output.totalMatches > 0) {
-      toolCalls.push({ toolName: "searchCatalogModels", input: modelRes.input, output: modelRes.output });
-      sections.push(summarizeModels(modelRes.output));
+    if (modelRes.totalMatches > 0) {
+      toolCalls.push({
+        toolName: "searchCatalogModels",
+        input: { query: keywords.join(" ").trim() || undefined, device: deviceFilter, maxPrice: maxBudget },
+        output: modelRes,
+      });
+      sections.push(summarizeModels(modelRes));
     }
   }
 
-  // If nothing matched at all, show helpful list of what IS in the system
+  // If nothing matched, show helpful hints of what IS in the system
   if (sections.length === 0 || (toolCalls.length === 1 && sections[0]?.startsWith("לא "))) {
     const [allFaults, allInv, allModels] = await Promise.all([
       runSearchFaultGuides({}),
@@ -469,15 +697,26 @@ export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAss
     }
     const baseMsg = sections[0] || "לא מצאתי התאמה מדויקת במאגר לשאלה הזו.";
     return {
-      text: hints.length > 0
-        ? `${baseMsg}\n\nאפשר לנסות לשאול לפי אחד השמות הקיימים במערכת:\n${hints.map((h) => `• ${h}`).join("\n")}`
-        : baseMsg,
+      text:
+        hints.length > 0
+          ? `${baseMsg}\n\nאפשר לנסות לשאול לפי אחד השמות הקיימים במערכת:\n${hints.map((h) => `• ${h}`).join("\n")}`
+          : baseMsg,
       toolCalls: toolCalls.filter((tc) => {
         if (tc.toolName === "searchFaultGuides") return tc.output.totalMatches > 0;
         if (tc.toolName === "searchInventoryStock") return tc.output.totalMatches > 0;
-        return tc.output.totalMatches > 0;
+        if (tc.toolName === "searchCatalogModels") return tc.output.totalMatches > 0;
+        return true;
       }),
     };
+  }
+
+  const followUps = buildFollowUps(toolCalls, usedActiveModel ? activeModel : undefined);
+  if (followUps.length > 0) {
+    toolCalls.push({
+      toolName: "suggestFollowUps",
+      input: {},
+      output: { prompts: followUps },
+    });
   }
 
   return {

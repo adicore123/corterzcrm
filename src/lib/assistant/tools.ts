@@ -3,10 +3,25 @@ import { z } from "zod";
 import { checkInventoryAvailabilityForAi } from "@/lib/inventory/service";
 import { readCollection } from "@/lib/json-db/store";
 import type { CatalogModel, FaultGuide } from "@/lib/validation/models";
+import {
+  matchedAllGroups,
+  matchesTokenGroup,
+  normalizeText,
+  tokenizeExpanded,
+} from "./nlp";
 
 export type AssistantPhoto = {
   id: string;
   name: string;
+  url: string;
+};
+
+export type AssistantAttachment = {
+  id: string;
+  name: string;
+  kind: "file" | "video";
+  type: string;
+  bytes: number;
   url: string;
 };
 
@@ -16,6 +31,7 @@ export type FaultGuideSearchHit = {
   device: string;
   summary: string;
   unlockInstructions: string;
+  notes: string;
   commonFaults: Array<{
     id: string;
     code: string;
@@ -25,6 +41,7 @@ export type FaultGuideSearchHit = {
     severity: "נפוצה" | "קריטית" | "תחזוקה";
   }>;
   videoLinks: Array<{ id: string; title: string; url: string }>;
+  attachments: AssistantAttachment[];
   photos: AssistantPhoto[];
 };
 
@@ -71,121 +88,33 @@ export type CatalogModelSearchOutput = {
   models: CatalogModelSearchHit[];
 };
 
-export const ASSISTANT_SYSTEM_PROMPT = `אתה עוזר ה-AI הטכני והמכירתי הרשמי של Cortez (קורטז) לסוכנים ולטכנאים בשטח.
-
-כללי עבודה מחייבים:
-1. ענה תמיד בעברית ברורה, קצרה, מקצועית וידידותית (ניתן להשתמש ברשימות תבליטים קצרות).
-2. לפני כל תשובה על תקלה, קוד שגיאה, הוראות פתיחת הגבלה, מלאי או מפרט דגם — חובה להפעיל את הכלי המתאים (searchFaultGuides / searchInventoryStock / searchCatalogModels). לעולם אל תמציא קודי תקלה, כמויות מלאי או מחירים!
-3. תמונות מהמאגר: כאשר כלי מחזיר תמונות (photos / photoUrl), הממשק מציג אותן אוטומטית ככרטיסיות חזותיות עם תמונות ממש בתוך הצ׳אט. ציין בטבעיות שצירפת את התמונות הרלוונטיות מהמאגר. לעולם אל תדביק כתובות URL גולמיות של /api/assistant/media בטקסט.
-4. במלאי: ציין את כמות היחידות המדויקת והסטטוס (במלאי / מלאי נמוך / אזל מהמלאי). אין לך גישה למחירי עלות, שווי מחסן, פרטי לקוחות או תיקונים פרטיים — ואם נשאלת על כך, הסבר בקצרה שמידע זה אינו זמין בפורטל הסוכנים.
-5. אם המשתמש שואל שאלה כללית או שמחפשים דגם שלא נמצא במדויק, נסה חיפוש רחב יותר (למשל בלי מילים מיותרות או לפי קטגוריה) כדי להציע את הדגמים הקרובים ביותר הקיימים במערכת.`;
-
-function normalizeText(value: string): string {
-  return value.trim().toLocaleLowerCase("he");
-}
-
-const HEBREW_MODEL_ALIASES: Record<string, string[]> = {
-  מקס: ["max"],
-  מאקס: ["max"],
-  אקס: ["x"],
-  איקס: ["x"],
-  איקסמקס: ["xmax"],
-  אקסמקס: ["xmax"],
-  גימקס: ["gmax"],
-  גמקס: ["gmax"],
-  נאקס: ["nux"],
-  נוקס: ["nux"],
-  אימוב: ["emove"],
-  אמוב: ["emove"],
-  מיה: ["mia"],
-  מיאה: ["mia"],
-  שארק: ["shark"],
-  מאסטר: ["master"],
-  מסטר: ["master"],
-  פרו: ["pro"],
-  אקו: ["eco"],
-  אקסטרים: ["xtreme"],
-  טנק: ["tank"],
-  ספוט: ["spot"],
-  ספורט: ["sport"],
-  אראס: ["rs"],
-  פלוס: ["+", "plus"],
-  פרימיום: ["premium"],
-  פרמיום: ["premium"],
-  גנרל: ["general"],
-  אול: ["all"],
-  סטאר: ["star"],
-  קופר: ["copper"],
-  סופרה: ["supra"],
-  בלאק: ["black"],
-  בלק: ["black"],
-  ממבה: ["mamba"],
-  קורטז: ["cortez"],
-  גי: ["g"],
-  ג: ["g"],
-  איי: ["a"],
-  אי: ["a"],
+export type ModelComparisonOutput = {
+  left: CatalogModelSearchHit | null;
+  right: CatalogModelSearchHit | null;
+  highlights: string[];
 };
 
-function expandSingleToken(raw: string): string[] {
-  const clean = normalizeText(raw).replace(/['"״׳]/g, "");
-  if (!clean) return [];
-  const variants = new Set<string>([clean]);
+export type QuickModelOption = {
+  name: string;
+  device: string;
+  hasFaultGuide: boolean;
+  hasUnlock: boolean;
+};
 
-  // Direct alias lookup
-  const direct = HEBREW_MODEL_ALIASES[clean];
-  if (direct) {
-    for (const v of direct) variants.add(v);
-  }
+export const ASSISTANT_SYSTEM_PROMPT = `אתה עוזר ה-AI הטכני והמכירתי הבכיר של Cortez (קורטז) לסוכנים ולטכנאים בשטח.
 
-  // Strip common Hebrew preposition prefixes (ב/ל/מ/ה/ו/ש/כ), e.g. "במקס" -> "מקס" -> "max"
-  if (/^[בלמהושכ][\u0590-\u05ff]{2,}$/.test(clean)) {
-    const stripped = clean.slice(1);
-    variants.add(stripped);
-    const strippedAlias = HEBREW_MODEL_ALIASES[stripped];
-    if (strippedAlias) {
-      for (const v of strippedAlias) variants.add(v);
-    }
-  }
+כללי עבודה מחייבים:
+1. ענה תמיד בעברית ברורה, קצרה, מקצועית וידידותית.
+2. לפני כל תשובה על תקלה, קוד שגיאה, הוראות פתיחת הגבלה, מלאי, מפרט דגם או השוואת דגמים — חובה להפעיל את הכלי המתאים (searchFaultGuides / searchInventoryStock / searchCatalogModels / compareCatalogModels). לעולם אל תמציא קודי תקלה, כמויות מלאי או מחירים!
+3. תמונות, סרטונים וקבצים מהמאגר: כאשר כלי מחזיר תמונות או קבצים מצורפים, הממשק מציג אותם אוטומטית ככרטיסיות חזותיות, נגן וידאו וקבצים להורדה ממש בתוך הצ׳אט. לעולם אל תדביק כתובות URL גולמיות של /api/assistant/media בטקסט.
+4. הצלבה חכמה: כשמטפלים בתקלה שדורשת חלק חילוף (בקר, סוללה, צג, מנוע, חיישן וכו׳), בדוק גם את searchInventoryStock כדי לעדכן את הטכנאי אם החלק במלאי וכמה יחידות זמינות.
+5. אין לך גישה למחירי עלות, שווי מחסן, פרטי לקוחות או תיקונים פרטיים — ואם נשאלת על כך, הסבר בקצרה שמידע זה אינו זמין בפורטל הסוכנים.`;
 
-  // Split combined alphanumeric tokens like "max6" or "10x" or "מקס6"
-  const splitAlphaNum = clean.match(/^([^\d]+)(\d+)$/) ?? clean.match(/^(\d+)([^\d]+)$/);
-  if (splitAlphaNum) {
-    const [, p1, p2] = splitAlphaNum;
-    if (p1 && p2) {
-      for (const sub of [p1, p2]) {
-        for (const v of expandSingleToken(sub)) variants.add(v);
-      }
-    }
-  }
-
-  return [...variants];
-}
-
-function tokenizeExpanded(value?: string): string[][] {
-  if (!value) return [];
-  const rawTokens = normalizeText(value)
-    .split(/[\s,./_-]+/)
-    .filter((t) => t.length >= 1);
-  return rawTokens.map(expandSingleToken).filter((group) => group.length > 0);
-}
-
-function matchesTokenGroup(haystack: string, group: string[]): boolean {
-  return group.some((variant) => {
-    // For single digits like "6", avoid matching "36" or "16" when a cleaner boundary exists
-    if (/^\d+$/.test(variant)) {
-      const re = new RegExp(`(^|[^0-9])${variant}([^0-9]|$)`);
-      return re.test(haystack);
-    }
-    return haystack.includes(variant);
-  });
-}
-
-function matchedModelOrFull(groups: string[][], haystack: string): boolean {
-  return groups.every((group) => matchesTokenGroup(haystack, group));
-}
-
-function buildFaultPhotos(guide: FaultGuide, modelsById: Map<string, CatalogModel>, modelsByName: Map<string, CatalogModel>): AssistantPhoto[] {
+function buildFaultPhotos(
+  guide: FaultGuide,
+  modelsById: Map<string, CatalogModel>,
+  modelsByName: Map<string, CatalogModel>,
+): AssistantPhoto[] {
   const photos: AssistantPhoto[] = guide.photos.map((photo) => ({
     id: photo.id,
     name: photo.name,
@@ -215,6 +144,33 @@ function buildFaultPhotos(guide: FaultGuide, modelsById: Map<string, CatalogMode
   return photos;
 }
 
+function mapCatalogModelHit(model: CatalogModel): CatalogModelSearchHit {
+  const photos: AssistantPhoto[] = model.photos.map((photo) => ({
+    id: photo.id,
+    name: photo.name,
+    url: `/api/assistant/media/models/${model.id}/${photo.id}`,
+  }));
+  if (photos.length === 0 && model.imageUrl) {
+    photos.push({
+      id: `img-${model.id}`,
+      name: model.name,
+      url: model.imageUrl,
+    });
+  }
+  return {
+    id: model.id,
+    name: model.name,
+    device: model.device,
+    summary: model.summary ?? model.publicDescription ?? "",
+    msrp: model.msrp ?? null,
+    dimensions: model.dimensions ?? "",
+    foldedDimensions: model.foldedDimensions ?? "",
+    metrics: model.metrics ?? null,
+    specs: (model.specs ?? []).slice(0, 20),
+    photos,
+  };
+}
+
 export async function runSearchFaultGuides(input: {
   query?: string;
   modelName?: string;
@@ -239,16 +195,17 @@ export async function runSearchFaultGuides(input: {
       const deviceNorm = normalizeText(guide.device);
       const summaryNorm = normalizeText(guide.summary);
       const unlockNorm = normalizeText(guide.unlockInstructions);
+      const notesNorm = normalizeText(guide.notes);
       const faultsBlob = guide.commonFaults
         .map((f) => normalizeText(`${f.code} ${f.title} ${f.symptoms} ${f.solution}`))
         .join(" ");
-      const fullBlob = `${modelNorm} ${deviceNorm} ${summaryNorm} ${unlockNorm} ${faultsBlob}`;
+      const fullBlob = `${modelNorm} ${deviceNorm} ${summaryNorm} ${unlockNorm} ${notesNorm} ${faultsBlob}`;
 
       if (modelGroups.length > 0) {
         const matchedCount = modelGroups.filter((g) => matchesTokenGroup(modelNorm, g)).length;
         if (matchedCount === modelGroups.length) score += 30;
         else if (matchedCount > 0) score += matchedCount * 10;
-        else return { guide, score: -1 };
+        else return { guide, score: -1, allQueryMatched: false };
       }
 
       if (codeNeedle) {
@@ -257,7 +214,7 @@ export async function runSearchFaultGuides(input: {
         );
         if (exactCode) score += 25;
         else if (fullBlob.includes(codeNeedle)) score += 10;
-        else return { guide, score: -1 };
+        else return { guide, score: -1, allQueryMatched: false };
       }
 
       if (queryGroups.length > 0) {
@@ -279,7 +236,7 @@ export async function runSearchFaultGuides(input: {
         if (modelMatchedGroups === queryGroups.length) {
           score += 25;
         }
-        if (matchedGroups === 0) return { guide, score: -1 };
+        if (matchedGroups === 0) return { guide, score: -1, allQueryMatched: false };
       }
 
       if (queryGroups.length === 0 && modelGroups.length === 0 && !codeNeedle) {
@@ -289,7 +246,7 @@ export async function runSearchFaultGuides(input: {
       return {
         guide,
         score,
-        allQueryMatched: queryGroups.length > 0 && matchedModelOrFull(queryGroups, fullBlob),
+        allQueryMatched: queryGroups.length > 0 && matchedAllGroups(queryGroups, fullBlob),
       };
     })
     .filter((entry) => entry.score > 0)
@@ -316,8 +273,17 @@ export async function runSearchFaultGuides(input: {
       device: guide.device,
       summary: guide.summary,
       unlockInstructions: guide.unlockInstructions,
+      notes: guide.notes,
       commonFaults: faultsToReturn,
       videoLinks: guide.videoLinks,
+      attachments: (guide.attachments ?? []).map((att) => ({
+        id: att.id,
+        name: att.name,
+        kind: att.kind,
+        type: att.type,
+        bytes: att.bytes,
+        url: `/api/assistant/media/fault-attachment/${guide.id}/${att.id}`,
+      })),
       photos: buildFaultPhotos(guide, modelsById, modelsByName),
     };
   });
@@ -330,9 +296,30 @@ export async function runSearchFaultGuides(input: {
 
 export async function runSearchInventoryStock(input: {
   query?: string;
+  status?: "in_stock" | "low_stock" | "out_of_stock";
 }): Promise<InventorySearchOutput> {
-  const safeItems = await checkInventoryAvailabilityForAi(input.query);
-  const items: InventorySearchHit[] = safeItems.slice(0, 20).map((item) => ({
+  // Always pull via safe AI entrypoint (NEVER exposes costPriceAgorot!)
+  const allSafeItems = await checkInventoryAvailabilityForAi();
+  const queryGroups = tokenizeExpanded(input.query);
+
+  const filtered = allSafeItems.filter((item) => {
+    if (input.status && item.status !== input.status) return false;
+    if (queryGroups.length === 0) return true;
+    const hay = normalizeText(item.name);
+    return matchedAllGroups(queryGroups, hay);
+  });
+
+  // Fallback to matching ANY expanded token group if strict all-groups returned 0
+  const finalItems =
+    filtered.length > 0 || queryGroups.length <= 1
+      ? filtered
+      : allSafeItems.filter((item) => {
+          if (input.status && item.status !== input.status) return false;
+          const hay = normalizeText(item.name);
+          return queryGroups.some((group) => matchesTokenGroup(hay, group));
+        });
+
+  const items: InventorySearchHit[] = finalItems.slice(0, 20).map((item) => ({
     id: item.id,
     name: item.name,
     quantity: item.quantity,
@@ -343,7 +330,7 @@ export async function runSearchInventoryStock(input: {
   }));
 
   return {
-    totalMatches: safeItems.length,
+    totalMatches: finalItems.length,
     items,
   };
 }
@@ -351,70 +338,136 @@ export async function runSearchInventoryStock(input: {
 export async function runSearchCatalogModels(input: {
   query?: string;
   device?: string;
+  maxPrice?: number;
+  sortBy?: "name" | "price_asc" | "price_desc" | "range_desc" | "weight_asc";
 }): Promise<CatalogModelSearchOutput> {
   const models = await readCollection("models");
   const queryGroups = tokenizeExpanded(input.query);
   const deviceFilter = normalizeText(input.device ?? "");
 
-  const filtered = models
-    .filter((model) => {
-      if (deviceFilter && normalizeText(model.device) !== deviceFilter) {
-        return false;
-      }
-      if (queryGroups.length === 0) return true;
-      const hay = normalizeText(
-        [
-          model.name,
-          model.device,
-          model.summary ?? "",
-          model.publicDescription ?? "",
-          ...(model.specs ?? []).map((s) => `${s.label} ${s.value}`),
-        ].join(" "),
-      );
-      return queryGroups.every((group) => matchesTokenGroup(hay, group));
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, "he"));
-
-  const hits: CatalogModelSearchHit[] = filtered.slice(0, 8).map((model) => {
-    const photos: AssistantPhoto[] = model.photos.map((photo) => ({
-      id: photo.id,
-      name: photo.name,
-      url: `/api/assistant/media/models/${model.id}/${photo.id}`,
-    }));
-    if (photos.length === 0 && model.imageUrl) {
-      photos.push({
-        id: `img-${model.id}`,
-        name: model.name,
-        url: model.imageUrl,
-      });
+  const filtered = models.filter((model) => {
+    if (deviceFilter && normalizeText(model.device) !== deviceFilter) {
+      return false;
     }
-    return {
-      id: model.id,
-      name: model.name,
-      device: model.device,
-      summary: model.summary ?? model.publicDescription ?? "",
-      msrp: model.msrp ?? null,
-      dimensions: model.dimensions ?? "",
-      foldedDimensions: model.foldedDimensions ?? "",
-      metrics: model.metrics ?? null,
-      specs: (model.specs ?? []).slice(0, 20),
-      photos,
-    };
+    if (typeof input.maxPrice === "number") {
+      if (typeof model.msrp !== "number" || model.msrp > input.maxPrice) return false;
+    }
+    if (queryGroups.length === 0) return true;
+    const hay = normalizeText(
+      [
+        model.name,
+        model.device,
+        model.summary ?? "",
+        model.publicDescription ?? "",
+        ...(model.specs ?? []).map((s) => `${s.label} ${s.value}`),
+      ].join(" "),
+    );
+    return matchedAllGroups(queryGroups, hay);
+  });
+
+  const sorted = [...filtered].sort((a, b) => {
+    switch (input.sortBy) {
+      case "price_asc":
+        return (a.msrp ?? Number.MAX_SAFE_INTEGER) - (b.msrp ?? Number.MAX_SAFE_INTEGER);
+      case "price_desc":
+        return (b.msrp ?? -1) - (a.msrp ?? -1);
+      case "range_desc":
+        return (b.metrics?.rangeKm ?? -1) - (a.metrics?.rangeKm ?? -1);
+      case "weight_asc":
+        return (a.metrics?.weightKg ?? Number.MAX_SAFE_INTEGER) - (b.metrics?.weightKg ?? Number.MAX_SAFE_INTEGER);
+      default:
+        return a.name.localeCompare(b.name, "he");
+    }
   });
 
   return {
-    totalMatches: filtered.length,
-    models: hits,
+    totalMatches: sorted.length,
+    models: sorted.slice(0, 8).map(mapCatalogModelHit),
   };
+}
+
+export async function runCompareCatalogModels(input: {
+  leftQuery: string;
+  rightQuery: string;
+}): Promise<ModelComparisonOutput> {
+  const [leftRes, rightRes] = await Promise.all([
+    runSearchCatalogModels({ query: input.leftQuery }),
+    runSearchCatalogModels({ query: input.rightQuery }),
+  ]);
+
+  const left = leftRes.models[0] ?? null;
+  const right =
+    rightRes.models.find((m) => m.id !== left?.id) ?? rightRes.models[0] ?? null;
+
+  const highlights: string[] = [];
+  if (left && right) {
+    if (typeof left.msrp === "number" && typeof right.msrp === "number" && left.msrp !== right.msrp) {
+      const cheaper = left.msrp < right.msrp ? left : right;
+      const diff = Math.abs(left.msrp - right.msrp).toLocaleString("he-IL");
+      highlights.push(`${cheaper.name} זול יותר ב-₪${diff}`);
+    }
+    if (
+      typeof left.metrics?.rangeKm === "number" &&
+      typeof right.metrics?.rangeKm === "number" &&
+      left.metrics.rangeKm !== right.metrics.rangeKm
+    ) {
+      const longer = left.metrics.rangeKm > right.metrics.rangeKm ? left : right;
+      highlights.push(`טווח ארוך יותר ב-${longer.name} (${longer.metrics?.rangeKm} ק״מ)`);
+    }
+    if (
+      typeof left.metrics?.weightKg === "number" &&
+      typeof right.metrics?.weightKg === "number" &&
+      left.metrics.weightKg !== right.metrics.weightKg
+    ) {
+      const lighter = left.metrics.weightKg < right.metrics.weightKg ? left : right;
+      highlights.push(`${lighter.name} קל יותר (${lighter.metrics?.weightKg} ק״ג)`);
+    }
+  }
+
+  return { left, right, highlights };
+}
+
+export async function getQuickModelSuggestions(): Promise<QuickModelOption[]> {
+  const [faults, models] = await Promise.all([
+    readCollection("faults"),
+    readCollection("models"),
+  ]);
+
+  const byNormName = new Map<string, QuickModelOption>();
+  for (const guide of faults) {
+    const key = normalizeText(guide.model);
+    byNormName.set(key, {
+      name: guide.model,
+      device: guide.device,
+      hasFaultGuide: true,
+      hasUnlock: Boolean(guide.unlockInstructions.trim()),
+    });
+  }
+  for (const model of models) {
+    const key = normalizeText(model.name);
+    if (!byNormName.has(key)) {
+      byNormName.set(key, {
+        name: model.name,
+        device: model.device,
+        hasFaultGuide: false,
+        hasUnlock: false,
+      });
+    }
+  }
+
+  return [...byNormName.values()].sort((a, b) => {
+    if (a.hasFaultGuide !== b.hasFaultGuide) return a.hasFaultGuide ? -1 : 1;
+    return a.name.localeCompare(b.name, "he");
+  });
 }
 
 export const assistantTools = {
   searchFaultGuides: tool({
     description:
-      "חיפוש במאגר התקלות הנפוצות, קודי השגיאה, פתרונות, הוראות פתיחת הגבלה ותמונות אבחון של דגמי קורטז. השתמש בכלי זה לכל שאלה על תקלה, קוד שגיאה או פתיחת הגבלה.",
+      "חיפוש במאגר התקלות הנפוצות, קודי השגיאה, פתרונות, הוראות פתיחת הגבלה, הערות טכניות, סרטונים, קבצי PDF ותמונות אבחון של דגמי קורטז.",
     inputSchema: z.object({
-      query: z.string().max(160).optional().describe("מילות חיפוש חופשיות (למשל סימפטום, בעיית סוללה, מנוע, פתיחת הגבלה)"),
-      modelName: z.string().max(120).optional().describe("שם הדגם (למשל MAX 2+, X3, קורקינט)"),
+      query: z.string().max(160).optional().describe("מילות חיפוש חופשיות (למשל סימפטום, דגם בעברית או באנגלית, פתיחת הגבלה)"),
+      modelName: z.string().max(120).optional().describe("שם הדגם (למשל MAX 6, מקס 6, סופרה 4)"),
       errorCode: z.string().max(32).optional().describe("קוד תקלה ספציפי (למשל E07, E10, 04)"),
     }),
     execute: async (input) => runSearchFaultGuides(input),
@@ -422,20 +475,32 @@ export const assistantTools = {
 
   searchInventoryStock: tool({
     description:
-      "בדיקת זמינות במלאי וכמות יחידות מדויקת של פריטים וחלקי חילוף במחסן, כולל תמונת הפריט. לעולם אינו חושף מחירי עלות.",
+      "בדיקת זמינות במלאי וכמות יחידות מדויקת של פריטים וחלקי חילוף במחסן, כולל סינון לפי סטטוס ותמונת הפריט. לעולם אינו חושף מחירי עלות.",
     inputSchema: z.object({
-      query: z.string().max(160).optional().describe("שם הפריט או חלק החילוף לחיפוש במלאי (השאר ריק כדי לראות את כל המלאי)"),
+      query: z.string().max(160).optional().describe("שם הפריט או חלק החילוף לחיפוש במלאי"),
+      status: z.enum(["in_stock", "low_stock", "out_of_stock"]).optional().describe("סינון לפי סטטוס מלאי"),
     }),
     execute: async (input) => runSearchInventoryStock(input),
   }),
 
   searchCatalogModels: tool({
     description:
-      "חיפוש בקטלוג הדגמים של קורטז: מפרט טכני, טווח, סוללה, משקל, מידות, מחיר מחירון ותמונות דגם.",
+      "חיפוש וסינון בקטלוג הדגמים של קורטז לפי שם, סוג כלי, תקציב מרבי או מיון (מחיר/טווח/משקל), כולל תמונות ומפרט טכני.",
     inputSchema: z.object({
       query: z.string().max(160).optional().describe("שם דגם או מילת חיפוש במפרט"),
-      device: z.string().max(60).optional().describe("סוג כלי (למשל אופניים חשמליים, קורקינט חשמלי)"),
+      device: z.string().max(60).optional().describe("סוג כלי (אופניים חשמליים / קורקינט חשמלי)"),
+      maxPrice: z.number().positive().max(100_000).optional().describe("תקציב מרבי בש״ח"),
+      sortBy: z.enum(["name", "price_asc", "price_desc", "range_desc", "weight_asc"]).optional(),
     }),
     execute: async (input) => runSearchCatalogModels(input),
+  }),
+
+  compareCatalogModels: tool({
+    description: "השוואה ראש-בראש בין שני דגמים בקטלוג קורטז (מחירון, סוללה, טווח, משקל, מפרט ותמונות).",
+    inputSchema: z.object({
+      leftQuery: z.string().min(1).max(120).describe("שם הדגם הראשון להשוואה"),
+      rightQuery: z.string().min(1).max(120).describe("שם הדגם השני להשוואה"),
+    }),
+    execute: async (input) => runCompareCatalogModels(input),
   }),
 };

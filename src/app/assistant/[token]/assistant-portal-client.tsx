@@ -6,6 +6,10 @@ import {
   AlertTriangle,
   Bike,
   Bot,
+  Check,
+  Copy,
+  FileText,
+  GitCompareArrows,
   Loader2,
   Lock,
   LogOut,
@@ -14,24 +18,30 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Unlock,
   Video,
   Wrench,
   X,
   ZoomIn,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { FollowUpsOutput } from "@/lib/assistant/local-engine";
 import type {
   AssistantPhoto,
   CatalogModelSearchOutput,
   FaultGuideSearchOutput,
   InventorySearchOutput,
+  ModelComparisonOutput,
+  QuickModelOption,
 } from "@/lib/assistant/tools";
 
 const QUICK_PROMPTS = [
+  "איך פותחים הגבלה במקס 6?",
   "מה קודי התקלה הנפוצים במאגר?",
-  "אילו פריטים יש כרגע במלאי וכמה יחידות?",
-  "איך פותחים הגבלה בדגמים?",
-  "אילו דגמים יש בקטלוג של קורטז?",
+  "מה אזל או במלאי נמוך כרגע?",
+  "תשווה בין מקס 6 לסופרה 4",
+  "אופניים מומלצים עד 5500 ש״ח",
 ];
 
 const SEVERITY_LABELS: Record<string, { label: string; cls: string }> = {
@@ -90,93 +100,151 @@ function FaultCards({
   if (!output.guides.length) return null;
   return (
     <div className="mt-2.5 grid gap-2.5">
-      {output.guides.map((guide) => (
-        <div
-          key={guide.id}
-          className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
-                <Wrench size={15} aria-hidden />
-              </span>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  <bdi dir="ltr">{guide.model}</bdi>
-                </h4>
-                <p className="text-xs text-slate-500">{guide.device}</p>
+      {output.guides.map((guide) => {
+        const videoAttachments = (guide.attachments ?? []).filter((a) => a.kind === "video");
+        const fileAttachments = (guide.attachments ?? []).filter((a) => a.kind === "file");
+
+        return (
+          <div
+            key={guide.id}
+            className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+                  <Wrench size={15} aria-hidden />
+                </span>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    <bdi dir="ltr">{guide.model}</bdi>
+                  </h4>
+                  <p className="text-xs text-slate-500">{guide.device}</p>
+                </div>
               </div>
+              {guide.commonFaults.length > 0 && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  {guide.commonFaults.length} תקלות במדריך
+                </span>
+              )}
             </div>
+
+            {guide.summary && (
+              <p className="mt-2 text-xs text-slate-600">{guide.summary}</p>
+            )}
+
+            <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
+
+            {guide.unlockInstructions && (
+              <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-slate-800">
+                <p className="flex items-center gap-1.5 font-bold text-sky-900">
+                  <Unlock size={13} aria-hidden /> הוראות פתיחת הגבלה
+                </p>
+                <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.unlockInstructions}</p>
+              </div>
+            )}
+
+            {guide.notes && (
+              <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
+                <p className="font-semibold text-slate-800">הערות טכניות</p>
+                <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.notes}</p>
+              </div>
+            )}
+
             {guide.commonFaults.length > 0 && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                {guide.commonFaults.length} תקלות במדריך
-              </span>
+              <div className="mt-3 grid gap-2">
+                {guide.commonFaults.slice(0, 8).map((fault) => {
+                  const sev = SEVERITY_LABELS[fault.severity] ?? SEVERITY_LABELS["נפוצה"];
+                  return (
+                    <div
+                      key={fault.id}
+                      className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {fault.code && (
+                          <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                            <bdi dir="ltr">{fault.code}</bdi>
+                          </span>
+                        )}
+                        <span className="font-semibold text-slate-900">{fault.title}</span>
+                        <span className={`mr-auto rounded-full border px-2 py-0.5 text-[10px] font-medium ${sev.cls}`}>
+                          {sev.label}
+                        </span>
+                      </div>
+                      {fault.symptoms && (
+                        <p className="mt-1 text-slate-600">
+                          <strong className="text-slate-700">סימפטומים:</strong> {fault.symptoms}
+                        </p>
+                      )}
+                      {fault.solution && (
+                        <p className="mt-1 text-slate-700">
+                          <strong className="text-emerald-700">פתרון:</strong> {fault.solution}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {videoAttachments.length > 0 && (
+              <div className="mt-3 grid gap-2">
+                {videoAttachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+                  >
+                    <video
+                      controls
+                      playsInline
+                      preload="metadata"
+                      src={att.url}
+                      className="max-h-60 w-full bg-black"
+                    />
+                    <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-200">
+                      <span className="truncate">{att.name}</span>
+                      <a
+                        href={`${att.url}?download=1`}
+                        className="shrink-0 font-semibold text-sky-400 hover:underline"
+                      >
+                        הורדה
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(fileAttachments.length > 0 || guide.videoLinks.length > 0) && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {fileAttachments.map((att) => (
+                  <a
+                    key={att.id}
+                    href={`${att.url}?download=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    <FileText size={13} aria-hidden />
+                    {att.name}
+                  </a>
+                ))}
+                {guide.videoLinks.map((vid) => (
+                  <a
+                    key={vid.id}
+                    href={vid.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100"
+                  >
+                    <Video size={13} aria-hidden />
+                    {vid.title}
+                  </a>
+                ))}
+              </div>
             )}
           </div>
-
-          <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
-
-          {guide.unlockInstructions && (
-            <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-slate-800">
-              <p className="font-bold text-sky-900">הוראות פתיחת הגבלה</p>
-              <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.unlockInstructions}</p>
-            </div>
-          )}
-
-          {guide.commonFaults.length > 0 && (
-            <div className="mt-3 grid gap-2">
-              {guide.commonFaults.slice(0, 6).map((fault) => {
-                const sev = SEVERITY_LABELS[fault.severity] ?? SEVERITY_LABELS["נפוצה"];
-                return (
-                  <div
-                    key={fault.id}
-                    className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {fault.code && (
-                        <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
-                          <bdi dir="ltr">{fault.code}</bdi>
-                        </span>
-                      )}
-                      <span className="font-semibold text-slate-900">{fault.title}</span>
-                      <span className={`mr-auto rounded-full border px-2 py-0.5 text-[10px] font-medium ${sev.cls}`}>
-                        {sev.label}
-                      </span>
-                    </div>
-                    {fault.symptoms && (
-                      <p className="mt-1 text-slate-600">
-                        <strong className="text-slate-700">סימפטומים:</strong> {fault.symptoms}
-                      </p>
-                    )}
-                    {fault.solution && (
-                      <p className="mt-1 text-slate-700">
-                        <strong className="text-emerald-700">פתרון:</strong> {fault.solution}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {guide.videoLinks.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {guide.videoLinks.map((vid) => (
-                <a
-                  key={vid.id}
-                  href={vid.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100"
-                >
-                  <Video size={13} aria-hidden />
-                  {vid.title}
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -196,7 +264,7 @@ function InventoryCards({
         return (
           <div
             key={item.id}
-            className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm"
+            className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs"
           >
             {item.photoUrl ? (
               <button
@@ -249,7 +317,7 @@ function ModelCards({
       {output.models.slice(0, 4).map((model) => (
         <div
           key={model.id}
-          className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
+          className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -288,18 +356,96 @@ function ModelCards({
   );
 }
 
+function ComparisonCard({
+  output,
+  onSelectPhoto,
+}: {
+  output: ModelComparisonOutput;
+  onSelectPhoto: (photo: { url: string; name: string }) => void;
+}) {
+  if (!output.left || !output.right) return null;
+  const pair = [output.left, output.right];
+  return (
+    <div className="mt-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+      <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+        <GitCompareArrows size={15} className="text-sky-600" aria-hidden />
+        <span>השוואת דגמים ראש-בראש</span>
+      </div>
+      {output.highlights.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {output.highlights.map((item) => (
+            <span
+              key={item}
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+            >
+              {item}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {pair.map((model) => (
+          <div
+            key={model.id}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-slate-900">
+                <bdi dir="ltr">{model.name}</bdi>
+              </h4>
+              {typeof model.msrp === "number" && (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900">
+                  ₪{model.msrp.toLocaleString("he-IL")}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500">{model.device}</p>
+            {model.photos[0] && (
+              <button
+                type="button"
+                onClick={() => onSelectPhoto({ url: model.photos[0].url, name: model.name })}
+                className="mt-2 block h-28 w-full overflow-hidden rounded-lg border border-slate-200 bg-white"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={model.photos[0].url}
+                  alt={model.name}
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+            )}
+            <div className="mt-2 grid gap-1 text-[11px] text-slate-700">
+              {model.specs.slice(0, 5).map((spec, idx) => (
+                <div key={`${model.id}-c-${idx}`} className="flex justify-between gap-2 border-b border-slate-200/70 py-1">
+                  <span className="text-slate-500">{spec.label}</span>
+                  <span className="font-semibold text-slate-900">{spec.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function AssistantPortalClient({
   token,
   initialUnlocked,
+  quickModels = [],
 }: {
   token: string;
   initialUnlocked: boolean;
+  quickModels?: QuickModelOption[];
 }) {
+  const router = useRouter();
   const [unlocked, setUnlocked] = useState(initialUnlocked);
   const [pin, setPin] = useState("");
   const [pinLoading, setPinLoading] = useState(false);
   const [pinError, setPinError] = useState("");
   const [input, setInput] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -351,6 +497,7 @@ export function AssistantPortalClient({
       }
       setPin("");
       setUnlocked(true);
+      router.refresh();
     } catch {
       setPinError("שגיאת תקשורת מול השרת. נסה שוב.");
     } finally {
@@ -374,6 +521,16 @@ export function AssistantPortalClient({
     setInput("");
   }
 
+  async function copyAnswer(messageId: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(messageId);
+      window.setTimeout(() => setCopiedId((prev) => (prev === messageId ? null : prev)), 2000);
+    } catch {
+      // ignore clipboard errors on restricted contexts
+    }
+  }
+
   if (!unlocked) {
     return (
       <div
@@ -388,9 +545,9 @@ export function AssistantPortalClient({
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-sky-300">
               <ShieldCheck size={13} aria-hidden /> גישה מאובטחת · Cortez AI
             </span>
-            <h1 className="mt-3 text-xl font-bold text-white">פורטל צ׳אט סוכנים</h1>
+            <h1 className="mt-3 text-xl font-bold text-white">סוכן חכם לצוות ולסוכנים</h1>
             <p className="mt-1 text-sm text-slate-400">
-              הזן את קוד הגישה לצפייה בתקלות נפוצות, תמונות אבחון, מלאי ודגמים
+              הזן את קוד הגישה לצפייה בתקלות נפוצות, הוראות פתיחת הגבלה, מלאי ודגמים
             </p>
           </div>
 
@@ -442,46 +599,76 @@ export function AssistantPortalClient({
 
   return (
     <div dir="rtl" className="flex h-[100dvh] flex-col bg-slate-50 text-slate-900">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 shadow-xs">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-sky-400">
-            <Bot size={20} aria-hidden />
-          </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-slate-900 sm:text-base">סוכן Cortez AI</h1>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> מחובר
-              </span>
+      <header className="shrink-0 border-b border-slate-200 bg-white shadow-xs">
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-sky-400">
+              <Bot size={20} aria-hidden />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-bold text-slate-900 sm:text-base">סוכן חכם Cortez AI</h1>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> מחובר
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">תקלות · פתיחת הגבלה · מלאי · השוואת דגמים</p>
             </div>
-            <p className="text-xs text-slate-500">תקלות נפוצות · תמונות דגמים · מלאי זמין</p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                clearError();
+                setMessages([]);
+              }}
+              disabled={messages.length === 0 || isBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              title="שיחה חדשה"
+            >
+              <RotateCcw size={14} aria-hidden />
+              <span className="hidden sm:inline">שיחה חדשה</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-700"
+              title="נעילה ויציאה"
+            >
+              <LogOut size={14} aria-hidden />
+              <span>נעילה</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              clearError();
-              setMessages([]);
-            }}
-            disabled={messages.length === 0 || isBusy}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-            title="שיחה חדשה"
-          >
-            <RotateCcw size={14} aria-hidden />
-            <span className="hidden sm:inline">שיחה חדשה</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLock}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-700"
-            title="נעילה ויציאה"
-          >
-            <LogOut size={14} aria-hidden />
-            <span>נעילה</span>
-          </button>
-        </div>
+        {quickModels.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 bg-slate-50/80 px-3 py-2">
+            <span className="shrink-0 text-[11px] font-semibold text-slate-500">דגמים:</span>
+            {quickModels.slice(0, 16).map((model) => (
+              <button
+                key={model.name}
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  submitQuestion(
+                    model.hasFaultGuide
+                      ? `מדריך תקלות ופתיחת הגבלה של ${model.name}`
+                      : `מפרט ומחיר של ${model.name}`,
+                  )
+                }
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 disabled:opacity-50"
+              >
+                {model.hasUnlock ? (
+                  <Unlock size={11} className="text-sky-600" aria-hidden />
+                ) : model.hasFaultGuide ? (
+                  <Wrench size={11} className="text-amber-600" aria-hidden />
+                ) : null}
+                <bdi dir="ltr">{model.name}</bdi>
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-4">
@@ -490,10 +677,10 @@ export function AssistantPortalClient({
             <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex items-center gap-2 text-sky-700">
                 <Sparkles size={18} aria-hidden />
-                <h2 className="text-base font-bold text-slate-900">איך אפשר לעזור בשטח?</h2>
+                <h2 className="text-base font-bold text-slate-900">הסוכן החכם לשירות הצוות</h2>
               </div>
               <p className="mt-1.5 text-sm text-slate-600">
-                אפשר לשאול אותי בשפה חופשית על קודי תקלה של כל דגם, הוראות פתיחת הגבלה, מלאי במחסן ומפרט דגמים — ואני אצרף לך גם את התמונות הרלוונטיות מהמאגר.
+                אפשר לשאול בעברית חופשית על קודי תקלה, הוראות פתיחת הגבלה, חלקי חילוף במלאי, השוואת דגמים והמלצות לפי תקציב — כולל תמונות, סרטונים וקבצי הדרכה ישירות מהמאגר.
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {QUICK_PROMPTS.map((prompt) => (
@@ -510,15 +697,22 @@ export function AssistantPortalClient({
             </section>
           )}
 
-          {messages.map((message) => {
+          {messages.map((message, messageIdx) => {
             const isUser = message.role === "user";
+            const isLastAssistant = !isUser && messageIdx === messages.length - 1;
+            const plainText = message.parts
+              .filter((p): p is { type: "text"; text: string } => p.type === "text")
+              .map((p) => p.text)
+              .join("\n")
+              .trim();
+
             return (
               <div
                 key={message.id}
                 className={`flex ${isUser ? "justify-start" : "justify-end"}`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[85%] ${
+                  className={`max-w-[94%] sm:max-w-[88%] ${
                     isUser
                       ? "rounded-3xl rounded-tr-md bg-slate-900 px-4 py-3 text-sm text-white shadow-xs"
                       : "w-full rounded-3xl rounded-tl-md border border-slate-200 bg-white px-4 py-3.5 text-sm text-slate-800 shadow-xs"
@@ -593,8 +787,67 @@ export function AssistantPortalClient({
                         />
                       );
                     }
+                    if (part.type === "tool-compareCatalogModels") {
+                      if (part.state !== "output-available") {
+                        return (
+                          <div
+                            key={key}
+                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800"
+                          >
+                            <Loader2 size={12} className="animate-spin" aria-hidden />
+                            משווה בין הדגמים…
+                          </div>
+                        );
+                      }
+                      return (
+                        <ComparisonCard
+                          key={key}
+                          output={part.output as ModelComparisonOutput}
+                          onSelectPhoto={setLightbox}
+                        />
+                      );
+                    }
+                    if (part.type === "tool-suggestFollowUps" && part.state === "output-available" && isLastAssistant) {
+                      const followUps = (part.output as FollowUpsOutput)?.prompts ?? [];
+                      if (!followUps.length) return null;
+                      return (
+                        <div key={key} className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
+                          {followUps.map((prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => submitQuestion(prompt)}
+                              className="rounded-full border border-sky-200 bg-sky-50/70 px-3 py-1 text-[11px] font-medium text-sky-900 transition hover:bg-sky-100 disabled:opacity-50"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    }
                     return null;
                   })}
+
+                  {!isUser && plainText && (
+                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => copyAnswer(message.id, plainText)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        {copiedId === message.id ? (
+                          <>
+                            <Check size={12} className="text-emerald-600" aria-hidden /> הועתק לוואטסאפ
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} aria-hidden /> העתקת תשובה
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -635,7 +888,7 @@ export function AssistantPortalClient({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="שאל על קוד תקלה, דגם או מלאי…"
+            placeholder="שאל על תקלה, פתיחת הגבלה, מלאי או השוואת דגמים…"
             maxLength={500}
             className="h-12 flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           />
