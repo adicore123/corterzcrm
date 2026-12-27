@@ -508,10 +508,10 @@ export function OrdersWorkspace({
           <Button
             onClick={() => {
               setCreatedOrder(null);
-              setOpenForm((v) => !v);
+              setOpenForm(true);
             }}
           >
-            <PackagePlus size={18} /> {openForm ? "סגירת טופס" : "הזמנה חדשה"}
+            <PackagePlus size={18} /> הזמנה חדשה
           </Button>
         </div>
       </section>
@@ -578,29 +578,20 @@ export function OrdersWorkspace({
         </section>
       )}
 
-      {openForm && (
-        <section className="card order-editor-card" aria-label="הזמנה חדשה">
-          <div className="section-heading">
-            <h2>
-              <span className="section-icon">
-                <PackagePlus size={18} />
-              </span>
-              הזמנה חדשה למורן
-            </h2>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setOpenForm(false)}
-            >
-              <X size={16} /> סגירה
-            </Button>
-          </div>
-
-          <form onSubmit={handleSubmitOrder} className="order-form-stack" noValidate>
-            {/* STEP 1 — MODEL SEARCH & ITEMS */}
-            <div className="order-form-section">
-              <h3>1. בחירת דגם מהקטלוג</h3>
+      <Modal
+        open={openForm}
+        onOpenChange={(next) => {
+          if (submitting) return;
+          setOpenForm(next);
+        }}
+        title="הזמנה חדשה למורן"
+        description="בוחרים דגם, מוודאים מחיר וכמות — ושולחים ישירות לוואטסאפ"
+        className="!w-[min(640px,calc(100vw-24px))] !max-w-2xl !max-h-[90dvh] overflow-y-auto !rounded-3xl"
+      >
+        <form onSubmit={handleSubmitOrder} className="order-form-stack mt-3" noValidate>
+          {/* STEP 1 — MODEL SEARCH & ITEMS */}
+          <div className="order-form-section">
+            <h3>1. בחירת דגם ומחיר</h3>
               <div className="order-items-stack">
                 {items.map((row, idx) => {
                   const selectedModel = row.modelId ? modelsById.get(row.modelId) : undefined;
@@ -1074,6 +1065,28 @@ export function OrdersWorkspace({
             </div>
             )}
 
+            {items.some((r) => Boolean(r.modelId)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-sm">
+                <span className="font-medium text-emerald-950">
+                  סה״כ {items.reduce((sum, r) => sum + (r.modelId ? Math.max(1, r.quantity) : 0), 0)} יח׳
+                </span>
+                <strong className="text-base text-emerald-900">
+                  ₪
+                  {items
+                    .reduce((sum, r) => {
+                      if (!r.modelId) return sum;
+                      const m = modelsById.get(r.modelId);
+                      const unit =
+                        r.agreedPriceText.trim() !== ""
+                          ? Number(r.agreedPriceText)
+                          : m?.msrp ?? 0;
+                      return sum + (Number.isFinite(unit) ? unit * Math.max(1, r.quantity) : 0);
+                    }, 0)
+                    .toLocaleString("he-IL")}
+                </strong>
+              </div>
+            )}
+
             {formError && (
               <p role="alert" className="error-message">
                 {formError}
@@ -1090,7 +1103,7 @@ export function OrdersWorkspace({
                 <span>
                   {submitting
                     ? "שומר ושולח…"
-                    : "שמירת הזמנה ושליחה למורן בוואטסאפ"}
+                    : "שמירה ושליחה למורן בוואטסאפ"}
                 </span>
               </button>
               <Button type="button" variant="outline" onClick={() => setOpenForm(false)}>
@@ -1098,8 +1111,7 @@ export function OrdersWorkspace({
               </Button>
             </div>
           </form>
-        </section>
-      )}
+      </Modal>
 
       {/* INLINE MODAL — ADD NEW CUSTOMER DIRECTLY INTO CUSTOMERS MODULE */}
       <Modal
