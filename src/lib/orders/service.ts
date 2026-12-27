@@ -32,9 +32,12 @@ function sanitizeOrderForActor(order: Order, role: Role): Order {
   return rest;
 }
 
-export async function listOrdersForUser(actor: PublicUser): Promise<Order[]> {
+export async function listOrdersForUser(
+  actor: PublicUser,
+  options?: { fresh?: boolean },
+): Promise<Order[]> {
   if (usesMongoStorage()) {
-    const hot = peekHotCollection("orders");
+    const hot = options?.fresh ? undefined : peekHotCollection("orders");
     if (hot) {
       const visible =
         actor.role === "agent" ? hot.filter((order) => order.createdBy === actor.id) : hot;
@@ -47,7 +50,7 @@ export async function listOrdersForUser(actor: PublicUser): Promise<Order[]> {
       return docs.map((order) => sanitizeOrderForActor(order, actor.role));
     }
   }
-  const all = await readCollection("orders");
+  const all = await readCollection("orders", options?.fresh ? { bypassCache: true } : undefined);
   const visible =
     actor.role === "agent" ? all.filter((order) => order.createdBy === actor.id) : all;
   return [...visible]

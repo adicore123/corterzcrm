@@ -264,11 +264,15 @@ export function serialized<T>(
   return next;
 }
 
-export async function readCollection<K extends Collection>(key: K): Promise<Data<K>> {
+export async function readCollection<K extends Collection>(
+  key: K,
+  options?: { bypassCache?: boolean },
+): Promise<Data<K>> {
   const isMongo = usesMongoStorage();
   const isBlob = usesBlobStorage();
   const canUseHotCache =
-    HOT_CACHEABLE_KEYS.has(key)
+    !options?.bypassCache
+    && HOT_CACHEABLE_KEYS.has(key)
     && !isInsideMongoTransaction()
     && inFileTx === 0
     && !isBlob;

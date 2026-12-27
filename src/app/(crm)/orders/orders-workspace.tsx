@@ -13,6 +13,7 @@ import {
   PackagePlus,
   Phone,
   Plus,
+  Radio,
   Save,
   Search,
   Store,
@@ -496,14 +497,23 @@ export function OrdersWorkspace({
             </p>
           </div>
         </div>
-        <Button
-          onClick={() => {
-            setCreatedOrder(null);
-            setOpenForm((v) => !v);
-          }}
-        >
-          <PackagePlus size={18} /> {openForm ? "סגירת טופס" : "הזמנה חדשה"}
-        </Button>
+        <div className="detail-actions">
+          {isStaff && (
+            <Button variant="outline" asChild>
+              <Link href="/orders/live">
+                <Radio size={17} /> לוח לייב למורן
+              </Link>
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setCreatedOrder(null);
+              setOpenForm((v) => !v);
+            }}
+          >
+            <PackagePlus size={18} /> {openForm ? "סגירת טופס" : "הזמנה חדשה"}
+          </Button>
+        </div>
       </section>
 
       <section className="kpi-summary-strip" aria-label="סיכום הזמנות">

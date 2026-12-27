@@ -3,7 +3,29 @@ import { getClientIp, safeApiErrorResponse, verifySameOrigin } from "@/lib/api-g
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { getUser, sessionCookie } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
-import { createOrder } from "@/lib/orders/service";
+import { createOrder, listOrdersForUser } from "@/lib/orders/service";
+
+export const runtime = "nodejs";
+
+export async function GET(request: NextRequest) {
+  try {
+    const user = await getUser(request.cookies.get(sessionCookie)?.value);
+    if (!user) throw new AppError(401, "יש להיכנס למערכת.");
+    const fresh = request.nextUrl.searchParams.get("live") === "1";
+    const orders = await listOrdersForUser(user, { fresh });
+    return NextResponse.json(
+      {
+        orders,
+        serverTime: new Date().toISOString(),
+      },
+      {
+        headers: { "Cache-Control": "private, no-store" },
+      },
+    );
+  } catch (error) {
+    return safeApiErrorResponse(error, "orders:list");
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
