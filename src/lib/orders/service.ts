@@ -215,10 +215,10 @@ export async function createOrder(raw: unknown, actor: PublicUser): Promise<Orde
         : undefined;
       resolvedCustomerId = matchedCustomer?.id;
       resolvedCustomerType = input.customerType ?? "private";
-      resolvedCustomerName = input.customerName!.trim();
+      resolvedCustomerName = input.customerName?.trim() || "הזמנה מהירה";
       resolvedStoreName =
         resolvedCustomerType === "store" ? input.storeName?.trim() : undefined;
-      resolvedCustomerPhone = input.customerPhone!;
+      resolvedCustomerPhone = input.customerPhone?.trim() || "";
     }
 
     const now = new Date().toISOString();

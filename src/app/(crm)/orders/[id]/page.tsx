@@ -121,15 +121,17 @@ export default async function OrderDetailPage({
             <dt>סוג לקוח</dt>
             <dd>{order.customerType === "store" ? "חנות / עסק" : "לקוח פרטי"}</dd>
           </div>
-          <div>
-            <dt>טלפון</dt>
-            <dd>
-              <a href={phoneHref(order.customerPhone)} className="phone-link">
-                <Phone size={14} aria-hidden />
-                <bdi dir="ltr">{order.customerPhone}</bdi>
-              </a>
-            </dd>
-          </div>
+          {order.customerPhone && (
+            <div>
+              <dt>טלפון</dt>
+              <dd>
+                <a href={phoneHref(order.customerPhone)} className="phone-link">
+                  <Phone size={14} aria-hidden />
+                  <bdi dir="ltr">{order.customerPhone}</bdi>
+                </a>
+              </dd>
+            </div>
+          )}
           <div>
             <dt>אופן אספקה</dt>
             <dd>

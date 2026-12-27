@@ -66,7 +66,7 @@ export const orderCreateInputSchema = z
         message: "יש להזין מספר טלפון תקין.",
       })
       .optional(),
-    fulfillmentType: z.enum(["pickup", "delivery"]),
+    fulfillmentType: z.enum(["pickup", "delivery"]).default("pickup"),
     deliveryAddress: z.string().trim().max(300).optional(),
     priority: z.enum(["normal", "urgent"]).default("normal"),
     items: z
@@ -84,28 +84,12 @@ export const orderCreateInputSchema = z
     sourceQuoteId: uuid.optional(),
   })
   .superRefine((val, ctx) => {
-    if (!val.customerId) {
-      if (!val.customerName?.trim()) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["customerName"],
-          message: "יש לבחור לקוח מהמאגר או להזין שם לקוח.",
-        });
-      }
-      if (!val.customerPhone?.trim()) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["customerPhone"],
-          message: "יש לבחור לקוח מהמאגר או להזין טלפון לקוח.",
-        });
-      }
-      if (val.customerType === "store" && !val.storeName?.trim()) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["storeName"],
-          message: "יש להזין את שם החנות.",
-        });
-      }
+    if (!val.customerId && val.customerType === "store" && val.customerName?.trim() && !val.storeName?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["storeName"],
+        message: "יש להזין את שם החנות.",
+      });
     }
     if (val.fulfillmentType === "delivery" && !val.deliveryAddress?.trim()) {
       ctx.addIssue({
@@ -127,7 +111,7 @@ export const orderSchema = z.object({
   customerType: z.enum(["private", "store"]),
   customerName: z.string().trim().min(1).max(120),
   storeName: z.string().trim().max(120).optional(),
-  customerPhone: z.string().trim().min(7).max(32),
+  customerPhone: z.string().trim().max(32).default(""),
   fulfillmentType: z.enum(["pickup", "delivery"]),
   deliveryAddress: z.string().trim().max(300).optional(),
   priority: z.enum(["normal", "urgent"]),

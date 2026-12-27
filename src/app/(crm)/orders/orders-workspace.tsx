@@ -180,10 +180,11 @@ export function OrdersWorkspace({
   const [newCustError, setNewCustError] = useState("");
   const newCustRequestId = useRef("");
 
-  const [fulfillmentType, setFulfillmentType] = useState<"pickup" | "delivery">("delivery");
+  const [fulfillmentType, setFulfillmentType] = useState<"pickup" | "delivery">("pickup");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [priority, setPriority] = useState<"normal" | "urgent">("normal");
   const [notes, setNotes] = useState("");
+  const [showExtras, setShowExtras] = useState(Boolean(resolvedInitialCustId));
   const [items, setItems] = useState<DraftLineItem[]>(() => [
     makeDraftRow(initialPrefill?.modelId ?? "", {
       pickerOpen: !initialPrefill?.modelId,
@@ -307,9 +308,11 @@ export function OrdersWorkspace({
     setCustomerSearch("");
     setCustomerPickerOpen(true);
     setFulfillmentType("delivery");
+    setFulfillmentType("pickup");
     setDeliveryAddress("");
     setPriority("normal");
     setNotes("");
+    setShowExtras(false);
     setItems([makeDraftRow("")]);
     setFormError("");
   }
@@ -408,18 +411,13 @@ export function OrdersWorkspace({
       }
     }
 
-    if (!selectedCustomerId) {
-      setFormError("יש לבחור לקוח ממאגר הלקוחות או להוסיף לקוח חדש באמצעות הכפתור '+ לקוח חדש'.");
-      return;
-    }
-
     if (fulfillmentType === "delivery" && !deliveryAddress.trim()) {
       setFormError("יש להזין עיר וכתובת מלאה למשלוח.");
       return;
     }
 
     const payload = {
-      customerId: selectedCustomerId,
+      ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
       fulfillmentType,
       deliveryAddress: fulfillmentType === "delivery" ? deliveryAddress.trim() : undefined,
       priority,
@@ -715,6 +713,12 @@ export function OrdersWorkspace({
                                   updateItem(row.rowKey, {
                                     modelId: m.id,
                                     pickerOpen: false,
+                                    agreedPriceText:
+                                      row.agreedPriceText.trim() !== ""
+                                        ? row.agreedPriceText
+                                        : m.msrp
+                                          ? String(m.msrp)
+                                          : "",
                                     color:
                                       m.colors.includes(row.color) ? row.color : "",
                                   })
@@ -761,7 +765,32 @@ export function OrdersWorkspace({
                       {selectedModel && (
                         <div className="order-item-controls-grid">
                           <label className="order-field">
-                            <span>כמות יחידות</span>
+                            <span>מחיר (₪)</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              step="1"
+                              dir="ltr"
+                              value={row.agreedPriceText}
+                              onChange={(e) =>
+                                updateItem(row.rowKey, { agreedPriceText: e.target.value })
+                              }
+                              placeholder={
+                                selectedModel.msrp
+                                  ? String(selectedModel.msrp)
+                                  : "הזינו מחיר בש״ח"
+                              }
+                            />
+                            {selectedModel.msrp && agreedNum !== null && Number.isFinite(agreedNum) && agreedNum !== selectedModel.msrp && (
+                              <small className="order-price-diff-hint">
+                                מחירון: ₪{selectedModel.msrp.toLocaleString("he-IL")}
+                              </small>
+                            )}
+                          </label>
+
+                          <label className="order-field">
+                            <span>כמות</span>
                             <div className="order-qty-stepper">
                               <button
                                 type="button"
@@ -798,68 +827,42 @@ export function OrdersWorkspace({
                             </div>
                           </label>
 
-                          <div className="order-field">
-                            <span>צבע (לא חובה)</span>
-                            {selectedModel.colors.length > 0 && (
-                              <div className="order-color-chips">
-                                {selectedModel.colors.map((c) => (
-                                  <button
-                                    key={c}
-                                    type="button"
-                                    className={
-                                      "order-filter-pill" + (row.color === c ? " is-active" : "")
-                                    }
-                                    onClick={() =>
-                                      updateItem(row.rowKey, {
-                                        color: row.color === c ? "" : c,
-                                      })
-                                    }
-                                  >
-                                    {c}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            <input
-                              type="text"
-                              maxLength={60}
-                              value={row.color}
-                              onChange={(e) => updateItem(row.rowKey, { color: e.target.value })}
-                              placeholder={
-                                selectedModel.colors.length > 0
-                                  ? "בחרו למעלה או הקלידו צבע..."
-                                  : "למשל שחור / לבן..."
-                              }
-                            />
-                          </div>
-
-                          <label className="order-field">
-                            <span>
-                              מחיר שנקבע עם הלקוח ₪{" "}
-                              <small className="muted">(לא חובה)</small>
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              dir="ltr"
-                              value={row.agreedPriceText}
-                              onChange={(e) =>
-                                updateItem(row.rowKey, { agreedPriceText: e.target.value })
-                              }
-                              placeholder={
-                                selectedModel.msrp
-                                  ? `מחירון: ₪${selectedModel.msrp.toLocaleString("he-IL")} (השאירו ריק אם ללא שינוי)`
-                                  : "הזינו רק אם נקבע מחיר מיוחד"
-                              }
-                            />
-                            {selectedModel.msrp && agreedNum !== null && Number.isFinite(agreedNum) && (
-                              <small className="order-price-diff-hint">
-                                יוצג למורן: ₪{agreedNum.toLocaleString("he-IL")} מול מחירון ₪
-                                {selectedModel.msrp.toLocaleString("he-IL")}
-                              </small>
-                            )}
-                          </label>
+                          {showExtras && (
+                            <div className="order-field">
+                              <span>צבע (לא חובה)</span>
+                              {selectedModel.colors.length > 0 && (
+                                <div className="order-color-chips">
+                                  {selectedModel.colors.map((c) => (
+                                    <button
+                                      key={c}
+                                      type="button"
+                                      className={
+                                        "order-filter-pill" + (row.color === c ? " is-active" : "")
+                                      }
+                                      onClick={() =>
+                                        updateItem(row.rowKey, {
+                                          color: row.color === c ? "" : c,
+                                        })
+                                      }
+                                    >
+                                      {c}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <input
+                                type="text"
+                                maxLength={60}
+                                value={row.color}
+                                onChange={(e) => updateItem(row.rowKey, { color: e.target.value })}
+                                placeholder={
+                                  selectedModel.colors.length > 0
+                                    ? "בחרו למעלה או הקלידו צבע..."
+                                    : "למשל שחור / לבן..."
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -867,22 +870,31 @@ export function OrdersWorkspace({
                 })}
               </div>
 
-              <div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setItems((prev) => [...prev, makeDraftRow("")])}
                 >
-                  <Plus size={15} /> הוספת דגם נוסף לאותה הזמנה
+                  <Plus size={15} /> דגם נוסף
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowExtras((prev) => !prev)}
+                >
+                  {showExtras ? "הסתר פרטים נוספים" : "+ הוסף לקוח / משלוח / הערה (לא חובה)"}
                 </Button>
               </div>
             </div>
 
-            {/* STEP 2 — CUSTOMER FROM CUSTOMERS MODULE + INLINE NEW CUSTOMER */}
+            {/* OPTIONAL EXTRAS — COLLAPSED BY DEFAULT FOR ULTRA-FAST ORDERING */}
+            {showExtras && (
             <div className="order-form-section">
               <div className="order-section-title-row">
-                <h3>2. לקוח ממאגר הלקוחות ואופן אספקה</h3>
+                <h3>פרטים נוספים (לא חובה)</h3>
                 <Button
                   type="button"
                   variant="soft"
@@ -1050,6 +1062,7 @@ export function OrdersWorkspace({
                 />
               </label>
             </div>
+            )}
 
             {formError && (
               <p role="alert" className="error-message">
@@ -1278,11 +1291,15 @@ export function OrdersWorkspace({
                           : " · לקוח פרטי"}
                       </strong>
                       <span className="order-customer-meta">
-                        <a href={phoneHref(order.customerPhone)} className="phone-link">
-                          <Phone size={13} aria-hidden />
-                          <bdi dir="ltr">{order.customerPhone}</bdi>
-                        </a>
-                        <span>·</span>
+                        {order.customerPhone ? (
+                          <>
+                            <a href={phoneHref(order.customerPhone)} className="phone-link">
+                              <Phone size={13} aria-hidden />
+                              <bdi dir="ltr">{order.customerPhone}</bdi>
+                            </a>
+                            <span>·</span>
+                          </>
+                        ) : null}
                         <span>
                           {order.fulfillmentType === "delivery" ? (
                             <>

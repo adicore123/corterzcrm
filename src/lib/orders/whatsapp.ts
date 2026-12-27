@@ -37,12 +37,21 @@ export function formatMoranOrderWhatsappText(
   const lines: string[] = [
     `📦 *הזמנה חדשה — CORTEZ* | *#${order.number}*`,
     `👤 *סוכן מזמין:* ${order.createdByName}`,
-    ``,
-    `🏪 *פרטי הלקוח:*`,
-    `• *לקוח:* ${customerLabel}`,
-    `• *טלפון:* ${order.customerPhone}`,
-    `• *אספקה:* ${fulfillmentLine}`,
   ];
+
+  const hasCustomerDetails = Boolean(
+    order.customerId || order.customerPhone.trim() || (order.customerName.trim() && order.customerName.trim() !== "הזמנה מהירה"),
+  );
+
+  if (hasCustomerDetails) {
+    lines.push(``, `🏪 *פרטי הלקוח:*`, `• *לקוח:* ${customerLabel}`);
+    if (order.customerPhone.trim()) {
+      lines.push(`• *טלפון:* ${order.customerPhone}`);
+    }
+    lines.push(`• *אספקה:* ${fulfillmentLine}`);
+  } else if (order.fulfillmentType === "delivery") {
+    lines.push(``, `• *אספקה:* ${fulfillmentLine}`);
+  }
 
   if (order.priority === "urgent") {
     lines.push(`• *דחיפות:* ⚡ דחופה`);

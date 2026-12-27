@@ -7,6 +7,7 @@ import {
   Bike,
   Bot,
   Check,
+  CheckCheck,
   Copy,
   FileText,
   GitCompareArrows,
@@ -47,7 +48,7 @@ const QUICK_PROMPTS = [
 const SEVERITY_LABELS: Record<string, { label: string; cls: string }> = {
   נפוצה: { label: "נפוצה", cls: "bg-amber-50 text-amber-800 border-amber-200" },
   קריטית: { label: "קריטית", cls: "bg-red-50 text-red-700 border-red-200" },
-  תחזוקה: { label: "תחזוקה", cls: "bg-sky-50 text-sky-800 border-sky-200" },
+  תחזוקה: { label: "תחזוקה", cls: "bg-teal-50 text-teal-800 border-teal-200" },
 };
 
 const STOCK_LABELS: Record<string, { label: string; cls: string }> = {
@@ -55,6 +56,27 @@ const STOCK_LABELS: Record<string, { label: string; cls: string }> = {
   low_stock: { label: "מלאי נמוך", cls: "bg-amber-50 text-amber-800 border-amber-200" },
   out_of_stock: { label: "אזל מהמלאי", cls: "bg-red-50 text-red-700 border-red-200" },
 };
+
+// Subtle WhatsApp-style warm wallpaper pattern (inline SVG data URI — zero external requests)
+const WHATSAPP_WALLPAPER_STYLE: React.CSSProperties = {
+  backgroundColor: "#EFEAE2",
+  backgroundImage: `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%230b141a' stroke-opacity='0.045' stroke-width='1.2'%3E%3Ccircle cx='16' cy='16' r='5'/%3E%3Cpath d='M52 12l8 8-8 8-8-8z'/%3E%3Crect x='12' y='50' width='12' height='10' rx='3'/%3E%3Cpath d='M50 56c3-4 9-4 12 0'/%3E%3Ccircle cx='62' cy='46' r='2.5'/%3E%3C/g%3E%3C/svg%3E")`,
+};
+
+function formatTimeNow(): string {
+  const now = new Date();
+  return now.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+}
+
+function MessageTimestamp({ isUser }: { isUser: boolean }) {
+  const [label] = useState(formatTimeNow);
+  return (
+    <span className="inline-flex items-center gap-1 text-[10px] text-[#667781]">
+      <span>{label}</span>
+      {isUser && <CheckCheck size={14} className="text-[#53BDEB]" aria-hidden />}
+    </span>
+  );
+}
 
 function PhotoStrip({
   photos,
@@ -65,13 +87,13 @@ function PhotoStrip({
 }) {
   if (!photos.length) return null;
   return (
-    <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
+    <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
       {photos.map((photo) => (
         <button
           key={photo.id}
           type="button"
           onClick={() => onSelect({ url: photo.url, name: photo.name })}
-          className="group relative h-24 w-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="group relative h-28 w-32 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-[#F0F2F5] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
           title={`הגדלת תמונה: ${photo.name}`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -81,7 +103,7 @@ function PhotoStrip({
             loading="lazy"
             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
           />
-          <span className="absolute bottom-1 left-1 rounded-full bg-slate-900/70 p-1 text-white opacity-90">
+          <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/55 p-1 text-white">
             <ZoomIn size={12} aria-hidden />
           </span>
         </button>
@@ -99,7 +121,7 @@ function FaultCards({
 }) {
   if (!output.guides.length) return null;
   return (
-    <div className="mt-2.5 grid gap-2.5">
+    <div className="mt-2 grid gap-2">
       {output.guides.map((guide) => {
         const videoAttachments = (guide.attachments ?? []).filter((a) => a.kind === "video");
         const fileAttachments = (guide.attachments ?? []).filter((a) => a.kind === "file");
@@ -107,36 +129,36 @@ function FaultCards({
         return (
           <div
             key={guide.id}
-            className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+            className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
-                  <Wrench size={15} aria-hidden />
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#D9FDD3] text-[#008069]">
+                  <Wrench size={14} aria-hidden />
                 </span>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">
+                  <h4 className="text-[13px] font-bold text-[#111B21]">
                     <bdi dir="ltr">{guide.model}</bdi>
                   </h4>
-                  <p className="text-xs text-slate-500">{guide.device}</p>
+                  <p className="text-[11px] text-[#667781]">{guide.device}</p>
                 </div>
               </div>
               {guide.commonFaults.length > 0 && (
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#54656F] ring-1 ring-[#E9EDEF]">
                   {guide.commonFaults.length} תקלות במדריך
                 </span>
               )}
             </div>
 
             {guide.summary && (
-              <p className="mt-2 text-xs text-slate-600">{guide.summary}</p>
+              <p className="mt-1.5 text-xs text-[#54656F]">{guide.summary}</p>
             )}
 
             <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
 
             {guide.unlockInstructions && (
-              <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-slate-800">
-                <p className="flex items-center gap-1.5 font-bold text-sky-900">
+              <div className="mt-2.5 rounded-xl border border-[#00A884]/25 bg-[#E7FCE3]/70 p-2.5 text-xs text-[#111B21]">
+                <p className="flex items-center gap-1.5 font-bold text-[#008069]">
                   <Unlock size={13} aria-hidden /> הוראות פתיחת הגבלה
                 </p>
                 <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.unlockInstructions}</p>
@@ -144,40 +166,40 @@ function FaultCards({
             )}
 
             {guide.notes && (
-              <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
-                <p className="font-semibold text-slate-800">הערות טכניות</p>
+              <div className="mt-2 rounded-xl border border-[#E9EDEF] bg-white p-2.5 text-xs text-[#3B4A54]">
+                <p className="font-semibold text-[#111B21]">הערות טכניות</p>
                 <p className="mt-1 whitespace-pre-wrap leading-relaxed">{guide.notes}</p>
               </div>
             )}
 
             {guide.commonFaults.length > 0 && (
-              <div className="mt-3 grid gap-2">
+              <div className="mt-2.5 grid gap-1.5">
                 {guide.commonFaults.slice(0, 8).map((fault) => {
                   const sev = SEVERITY_LABELS[fault.severity] ?? SEVERITY_LABELS["נפוצה"];
                   return (
                     <div
                       key={fault.id}
-                      className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs"
+                      className="rounded-xl border border-[#E9EDEF] bg-white p-2.5 text-xs"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         {fault.code && (
-                          <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                          <span className="rounded-md bg-[#008069] px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                             <bdi dir="ltr">{fault.code}</bdi>
                           </span>
                         )}
-                        <span className="font-semibold text-slate-900">{fault.title}</span>
+                        <span className="font-semibold text-[#111B21]">{fault.title}</span>
                         <span className={`mr-auto rounded-full border px-2 py-0.5 text-[10px] font-medium ${sev.cls}`}>
                           {sev.label}
                         </span>
                       </div>
                       {fault.symptoms && (
-                        <p className="mt-1 text-slate-600">
-                          <strong className="text-slate-700">סימפטומים:</strong> {fault.symptoms}
+                        <p className="mt-1 text-[#54656F]">
+                          <strong className="text-[#111B21]">סימפטומים:</strong> {fault.symptoms}
                         </p>
                       )}
                       {fault.solution && (
-                        <p className="mt-1 text-slate-700">
-                          <strong className="text-emerald-700">פתרון:</strong> {fault.solution}
+                        <p className="mt-1 text-[#111B21]">
+                          <strong className="text-[#008069]">פתרון:</strong> {fault.solution}
                         </p>
                       )}
                     </div>
@@ -187,11 +209,11 @@ function FaultCards({
             )}
 
             {videoAttachments.length > 0 && (
-              <div className="mt-3 grid gap-2">
+              <div className="mt-2.5 grid gap-2">
                 {videoAttachments.map((att) => (
                   <div
                     key={att.id}
-                    className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+                    className="overflow-hidden rounded-xl border border-black/10 bg-black"
                   >
                     <video
                       controls
@@ -200,11 +222,11 @@ function FaultCards({
                       src={att.url}
                       className="max-h-60 w-full bg-black"
                     />
-                    <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-200">
+                    <div className="flex items-center justify-between bg-[#111B21] px-3 py-1.5 text-[11px] text-white/90">
                       <span className="truncate">{att.name}</span>
                       <a
                         href={`${att.url}?download=1`}
-                        className="shrink-0 font-semibold text-sky-400 hover:underline"
+                        className="shrink-0 font-semibold text-[#25D366] hover:underline"
                       >
                         הורדה
                       </a>
@@ -222,7 +244,7 @@ function FaultCards({
                     href={`${att.url}?download=1`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#00A884]/30 bg-white px-3 py-1 text-xs font-medium text-[#008069] hover:bg-[#E7FCE3]"
                   >
                     <FileText size={13} aria-hidden />
                     {att.name}
@@ -234,7 +256,7 @@ function FaultCards({
                     href={vid.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#00A884]/30 bg-white px-3 py-1 text-xs font-medium text-[#008069] hover:bg-[#E7FCE3]"
                   >
                     <Video size={13} aria-hidden />
                     {vid.title}
@@ -258,19 +280,19 @@ function InventoryCards({
 }) {
   if (!output.items.length) return null;
   return (
-    <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
       {output.items.slice(0, 10).map((item) => {
         const badge = STOCK_LABELS[item.status] ?? STOCK_LABELS.in_stock;
         return (
           <div
             key={item.id}
-            className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs"
+            className="flex items-center gap-2.5 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2"
           >
             {item.photoUrl ? (
               <button
                 type="button"
                 onClick={() => onSelectPhoto({ url: item.photoUrl!, name: item.name })}
-                className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+                className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-black/10 bg-white"
                 title={`הגדלת תמונה: ${item.name}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -282,17 +304,17 @@ function InventoryCards({
                 />
               </button>
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
-                <Package size={22} aria-hidden />
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-white text-[#8696A0] ring-1 ring-[#E9EDEF]">
+                <Package size={20} aria-hidden />
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
+              <p className="truncate text-[13px] font-bold text-[#111B21]">{item.name}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
                   {badge.label}
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-800">
+                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#111B21] ring-1 ring-[#E9EDEF]">
                   {item.quantity} יח׳
                 </span>
               </div>
@@ -313,39 +335,39 @@ function ModelCards({
 }) {
   if (!output.models.length) return null;
   return (
-    <div className="mt-2.5 grid gap-2.5">
+    <div className="mt-2 grid gap-2">
       {output.models.slice(0, 4).map((model) => (
         <div
           key={model.id}
-          className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+          className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
-                <Bike size={15} aria-hidden />
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#D9FDD3] text-[#008069]">
+                <Bike size={14} aria-hidden />
               </span>
               <div>
-                <h4 className="text-sm font-bold text-slate-900">
+                <h4 className="text-[13px] font-bold text-[#111B21]">
                   <bdi dir="ltr">{model.name}</bdi>
                 </h4>
-                <p className="text-xs text-slate-500">{model.device}</p>
+                <p className="text-[11px] text-[#667781]">{model.device}</p>
               </div>
             </div>
             {typeof model.msrp === "number" && (
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+              <span className="rounded-full bg-[#D9FDD3] px-2.5 py-0.5 text-xs font-bold text-[#008069]">
                 ₪{model.msrp.toLocaleString("he-IL")}
               </span>
             )}
           </div>
           <PhotoStrip photos={model.photos} onSelect={onSelectPhoto} />
           {model.specs.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-1">
               {model.specs.slice(0, 6).map((spec, idx) => (
                 <span
                   key={`${model.id}-spec-${idx}`}
-                  className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] text-slate-700"
+                  className="rounded-lg bg-white px-2 py-1 text-[11px] text-[#3B4A54] ring-1 ring-[#E9EDEF]"
                 >
-                  <strong>{spec.label}:</strong> {spec.value}
+                  <strong className="text-[#111B21]">{spec.label}:</strong> {spec.value}
                 </span>
               ))}
             </div>
@@ -366,9 +388,9 @@ function ComparisonCard({
   if (!output.left || !output.right) return null;
   const pair = [output.left, output.right];
   return (
-    <div className="mt-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-      <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-        <GitCompareArrows size={15} className="text-sky-600" aria-hidden />
+    <div className="mt-2 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-3">
+      <div className="flex items-center gap-1.5 text-xs font-bold text-[#008069]">
+        <GitCompareArrows size={14} aria-hidden />
         <span>השוואת דגמים ראש-בראש</span>
       </div>
       {output.highlights.length > 0 && (
@@ -376,35 +398,35 @@ function ComparisonCard({
           {output.highlights.map((item) => (
             <span
               key={item}
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800"
+              className="rounded-full bg-[#D9FDD3] px-2.5 py-0.5 text-[11px] font-semibold text-[#008069]"
             >
               {item}
             </span>
           ))}
         </div>
       )}
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {pair.map((model) => (
           <div
             key={model.id}
-            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+            className="rounded-xl border border-[#E9EDEF] bg-white p-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-[13px] font-bold text-[#111B21]">
                 <bdi dir="ltr">{model.name}</bdi>
               </h4>
               {typeof model.msrp === "number" && (
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900">
+                <span className="rounded-full bg-[#D9FDD3] px-2 py-0.5 text-[11px] font-bold text-[#008069]">
                   ₪{model.msrp.toLocaleString("he-IL")}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500">{model.device}</p>
+            <p className="text-[11px] text-[#667781]">{model.device}</p>
             {model.photos[0] && (
               <button
                 type="button"
                 onClick={() => onSelectPhoto({ url: model.photos[0].url, name: model.name })}
-                className="mt-2 block h-28 w-full overflow-hidden rounded-lg border border-slate-200 bg-white"
+                className="mt-2 block h-28 w-full overflow-hidden rounded-lg border border-black/10 bg-[#F0F2F5]"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -415,11 +437,11 @@ function ComparisonCard({
                 />
               </button>
             )}
-            <div className="mt-2 grid gap-1 text-[11px] text-slate-700">
+            <div className="mt-2 grid gap-1 text-[11px] text-[#3B4A54]">
               {model.specs.slice(0, 5).map((spec, idx) => (
-                <div key={`${model.id}-c-${idx}`} className="flex justify-between gap-2 border-b border-slate-200/70 py-1">
-                  <span className="text-slate-500">{spec.label}</span>
-                  <span className="font-semibold text-slate-900">{spec.value}</span>
+                <div key={`${model.id}-c-${idx}`} className="flex justify-between gap-2 border-b border-[#F0F2F5] py-1">
+                  <span className="text-[#667781]">{spec.label}</span>
+                  <span className="font-semibold text-[#111B21]">{spec.value}</span>
                 </div>
               ))}
             </div>
@@ -527,7 +549,7 @@ export function AssistantPortalClient({
       setCopiedId(messageId);
       window.setTimeout(() => setCopiedId((prev) => (prev === messageId ? null : prev)), 2000);
     } catch {
-      // ignore clipboard errors on restricted contexts
+      // ignore clipboard errors
     }
   }
 
@@ -535,24 +557,27 @@ export function AssistantPortalClient({
     return (
       <div
         dir="rtl"
-        className="flex min-h-[100dvh] items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-4 text-slate-100"
+        style={WHATSAPP_WALLPAPER_STYLE}
+        className="relative flex min-h-[100dvh] flex-col items-center justify-center p-4 text-[#111B21]"
       >
-        <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl backdrop-blur">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
-            <Lock size={26} aria-hidden />
+        <div className="pointer-events-none fixed inset-x-0 top-0 h-44 bg-[#008069]" />
+
+        <div className="relative z-10 w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl ring-1 ring-black/5">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#00A884] text-white shadow-md">
+            <Lock size={28} aria-hidden />
           </div>
           <div className="mt-4 text-center">
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-sky-300">
-              <ShieldCheck size={13} aria-hidden /> גישה מאובטחת · Cortez AI
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#E7FCE3] px-3 py-1 text-xs font-semibold text-[#008069]">
+              <ShieldCheck size={13} aria-hidden /> צ׳אט סוכנים מאובטח · Cortez
             </span>
-            <h1 className="mt-3 text-xl font-bold text-white">סוכן חכם לצוות ולסוכנים</h1>
-            <p className="mt-1 text-sm text-slate-400">
-              הזן את קוד הגישה לצפייה בתקלות נפוצות, הוראות פתיחת הגבלה, מלאי ודגמים
+            <h1 className="mt-3 text-xl font-bold text-[#111B21]">סוכן Cortez AI</h1>
+            <p className="mt-1 text-sm text-[#667781]">
+              הזן קוד גישה לפתיחת הצ׳אט הטכני — תקלות, פתיחת הגבלה, מלאי ודגמים
             </p>
           </div>
 
           <form onSubmit={handlePinSubmit} className="mt-6 grid gap-3.5">
-            <label className="grid gap-1.5 text-sm font-medium text-slate-200">
+            <label className="grid gap-1.5 text-sm font-medium text-[#3B4A54]">
               <span>קוד גישה (PIN)</span>
               <input
                 type="password"
@@ -564,16 +589,16 @@ export function AssistantPortalClient({
                 placeholder="••••"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
-                className="h-12 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 text-center text-xl font-bold tracking-[0.35em] text-white placeholder:tracking-widest placeholder:text-slate-600 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                className="h-12 w-full rounded-full border border-[#D1D7DB] bg-[#F0F2F5] px-4 text-center text-xl font-bold tracking-[0.35em] text-[#111B21] placeholder:tracking-widest placeholder:text-[#8696A0] focus:border-[#00A884] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00A884]/25"
               />
             </label>
 
             {pinError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-xs font-medium text-red-200"
+                className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700"
               >
-                <AlertTriangle size={15} className="shrink-0 text-red-400" aria-hidden />
+                <AlertTriangle size={15} className="shrink-0 text-red-500" aria-hidden />
                 <span>{pinError}</span>
               </div>
             )}
@@ -581,7 +606,7 @@ export function AssistantPortalClient({
             <button
               type="submit"
               disabled={pinLoading || !pin.trim()}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#008F72] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pinLoading ? (
                 <>
@@ -598,25 +623,24 @@ export function AssistantPortalClient({
   }
 
   return (
-    <div dir="rtl" className="flex h-[100dvh] flex-col bg-slate-50 text-slate-900">
-      <header className="shrink-0 border-b border-slate-200 bg-white shadow-xs">
-        <div className="flex items-center justify-between gap-2 px-4 py-3">
+    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#EFEAE2] text-[#111B21]">
+      {/* Authentic WhatsApp Deep Teal Header */}
+      <header className="shrink-0 shadow-sm">
+        <div className="flex items-center justify-between gap-2 bg-[#008069] px-3 py-2.5 text-white sm:px-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-sky-400">
-              <Bot size={20} aria-hidden />
-            </span>
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] shadow-xs ring-2 ring-white/25">
+              <Bot size={21} aria-hidden />
+              <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full bg-[#25D366] ring-2 ring-[#008069]" />
+            </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-bold text-slate-900 sm:text-base">סוכן חכם Cortez AI</h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> מחובר
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">תקלות · פתיחת הגבלה · מלאי · השוואת דגמים</p>
+              <h1 className="text-[15px] font-bold leading-tight text-white">סוכן Cortez AI</h1>
+              <p className="text-[12px] leading-tight text-white/85">
+                {isBusy ? "מקליד…" : "מחובר · תקלות, מלאי ודגמים"}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
@@ -624,27 +648,28 @@ export function AssistantPortalClient({
                 setMessages([]);
               }}
               disabled={messages.length === 0 || isBusy}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-              title="שיחה חדשה"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium text-white/95 transition hover:bg-white/15 disabled:opacity-40"
+              title="ניקוי שיחה"
             >
-              <RotateCcw size={14} aria-hidden />
+              <RotateCcw size={16} aria-hidden />
               <span className="hidden sm:inline">שיחה חדשה</span>
             </button>
             <button
               type="button"
               onClick={handleLock}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-700"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium text-white/95 transition hover:bg-white/15"
               title="נעילה ויציאה"
             >
-              <LogOut size={14} aria-hidden />
-              <span>נעילה</span>
+              <LogOut size={16} aria-hidden />
+              <span className="hidden sm:inline">נעילה</span>
             </button>
           </div>
         </div>
 
+        {/* Quick Model Picker Strip */}
         {quickModels.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 bg-slate-50/80 px-3 py-2">
-            <span className="shrink-0 text-[11px] font-semibold text-slate-500">דגמים:</span>
+          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
+            <span className="shrink-0 text-[11px] font-semibold text-[#54656F]">דגמים:</span>
             {quickModels.slice(0, 16).map((model) => (
               <button
                 key={model.name}
@@ -657,10 +682,10 @@ export function AssistantPortalClient({
                       : `מפרט ומחיר של ${model.name}`,
                   )
                 }
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] transition hover:bg-[#D9FDD3] hover:text-[#008069] disabled:opacity-50"
               >
                 {model.hasUnlock ? (
-                  <Unlock size={11} className="text-sky-600" aria-hidden />
+                  <Unlock size={11} className="text-[#00A884]" aria-hidden />
                 ) : model.hasFaultGuide ? (
                   <Wrench size={11} className="text-amber-600" aria-hidden />
                 ) : null}
@@ -671,30 +696,43 @@ export function AssistantPortalClient({
         )}
       </header>
 
-      <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-4">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      {/* WhatsApp Chat Wallpaper Area */}
+      <main
+        style={WHATSAPP_WALLPAPER_STYLE}
+        className="flex-1 overflow-y-auto px-2.5 py-3 sm:px-4"
+      >
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5">
+          {/* WhatsApp Day Pill */}
+          <div className="flex justify-center py-1">
+            <span className="rounded-lg bg-white/95 px-3 py-1 text-[11px] font-medium text-[#54656F] shadow-[0_1px_1px_rgba(11,20,26,0.1)]">
+              היום
+            </span>
+          </div>
+
           {messages.length === 0 && (
-            <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex items-center gap-2 text-sky-700">
-                <Sparkles size={18} aria-hidden />
-                <h2 className="text-base font-bold text-slate-900">הסוכן החכם לשירות הצוות</h2>
+            <div className="flex justify-end">
+              <div className="w-full max-w-[92%] rounded-2xl rounded-tl-xs bg-white px-4 py-3.5 shadow-[0_1px_1px_rgba(11,20,26,0.13)] sm:max-w-[85%]">
+                <div className="flex items-center gap-1.5 text-[#008069]">
+                  <Sparkles size={16} aria-hidden />
+                  <h2 className="text-sm font-bold">שלום! אני הסוכן החכם של Cortez 👋</h2>
+                </div>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-[#3B4A54]">
+                  תרגיש בבית — שלח לי הודעה רגילה בדיוק כמו בוואטסאפ על קודי תקלה, הוראות פתיחת הגבלה, חלקים במלאי או השוואת דגמים, ואני אחזיר לך מיד תשובה עם תמונות וסרטונים מהמאגר.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {QUICK_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => submitQuestion(prompt)}
+                      className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1.5 text-right text-xs font-medium text-[#008069] transition hover:bg-[#D9FDD3]"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <p className="mt-1.5 text-sm text-slate-600">
-                אפשר לשאול בעברית חופשית על קודי תקלה, הוראות פתיחת הגבלה, חלקי חילוף במלאי, השוואת דגמים והמלצות לפי תקציב — כולל תמונות, סרטונים וקבצי הדרכה ישירות מהמאגר.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {QUICK_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => submitQuestion(prompt)}
-                    className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-right text-xs font-medium text-slate-800 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900"
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </section>
+            </div>
           )}
 
           {messages.map((message, messageIdx) => {
@@ -712,10 +750,10 @@ export function AssistantPortalClient({
                 className={`flex ${isUser ? "justify-start" : "justify-end"}`}
               >
                 <div
-                  className={`max-w-[94%] sm:max-w-[88%] ${
+                  className={`relative shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
                     isUser
-                      ? "rounded-3xl rounded-tr-md bg-slate-900 px-4 py-3 text-sm text-white shadow-xs"
-                      : "w-full rounded-3xl rounded-tl-md border border-slate-200 bg-white px-4 py-3.5 text-sm text-slate-800 shadow-xs"
+                      ? "max-w-[85%] rounded-2xl rounded-tr-xs bg-[#D9FDD3] px-3.5 py-2 text-[14px] text-[#111B21] sm:max-w-[75%]"
+                      : "w-full max-w-[94%] rounded-2xl rounded-tl-xs bg-white px-3.5 py-2.5 text-[14px] text-[#111B21] sm:max-w-[88%]"
                   }`}
                 >
                   {message.parts.map((part, idx) => {
@@ -732,9 +770,9 @@ export function AssistantPortalClient({
                         return (
                           <div
                             key={key}
-                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800"
+                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 py-1 text-xs font-medium text-[#54656F]"
                           >
-                            <Loader2 size={12} className="animate-spin" aria-hidden />
+                            <Loader2 size={12} className="animate-spin text-[#00A884]" aria-hidden />
                             מחפש במאגר התקלות…
                           </div>
                         );
@@ -752,9 +790,9 @@ export function AssistantPortalClient({
                         return (
                           <div
                             key={key}
-                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800"
+                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 py-1 text-xs font-medium text-[#54656F]"
                           >
-                            <Loader2 size={12} className="animate-spin" aria-hidden />
+                            <Loader2 size={12} className="animate-spin text-[#00A884]" aria-hidden />
                             בודק זמינות במלאי…
                           </div>
                         );
@@ -772,9 +810,9 @@ export function AssistantPortalClient({
                         return (
                           <div
                             key={key}
-                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800"
+                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 py-1 text-xs font-medium text-[#54656F]"
                           >
-                            <Loader2 size={12} className="animate-spin" aria-hidden />
+                            <Loader2 size={12} className="animate-spin text-[#00A884]" aria-hidden />
                             מחפש בקטלוג הדגמים…
                           </div>
                         );
@@ -792,9 +830,9 @@ export function AssistantPortalClient({
                         return (
                           <div
                             key={key}
-                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800"
+                            className="my-1 inline-flex items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 py-1 text-xs font-medium text-[#54656F]"
                           >
-                            <Loader2 size={12} className="animate-spin" aria-hidden />
+                            <Loader2 size={12} className="animate-spin text-[#00A884]" aria-hidden />
                             משווה בין הדגמים…
                           </div>
                         );
@@ -811,14 +849,14 @@ export function AssistantPortalClient({
                       const followUps = (part.output as FollowUpsOutput)?.prompts ?? [];
                       if (!followUps.length) return null;
                       return (
-                        <div key={key} className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
+                        <div key={key} className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#F0F2F5] pt-2">
                           {followUps.map((prompt) => (
                             <button
                               key={prompt}
                               type="button"
                               disabled={isBusy}
                               onClick={() => submitQuestion(prompt)}
-                              className="rounded-full border border-sky-200 bg-sky-50/70 px-3 py-1 text-[11px] font-medium text-sky-900 transition hover:bg-sky-100 disabled:opacity-50"
+                              className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1 text-[11px] font-medium text-[#008069] transition hover:bg-[#D9FDD3] disabled:opacity-50"
                             >
                               {prompt}
                             </button>
@@ -829,35 +867,42 @@ export function AssistantPortalClient({
                     return null;
                   })}
 
-                  {!isUser && plainText && (
-                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2">
+                  {/* WhatsApp Timestamp + Double Blue Check / Copy Button */}
+                  <div className="mt-1 flex items-center justify-between gap-3">
+                    {!isUser && plainText ? (
                       <button
                         type="button"
                         onClick={() => copyAnswer(message.id, plainText)}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#667781] transition hover:bg-[#F0F2F5] hover:text-[#111B21]"
                       >
                         {copiedId === message.id ? (
                           <>
-                            <Check size={12} className="text-emerald-600" aria-hidden /> הועתק לוואטסאפ
+                            <Check size={12} className="text-[#00A884]" aria-hidden /> הועתק
                           </>
                         ) : (
                           <>
-                            <Copy size={12} aria-hidden /> העתקת תשובה
+                            <Copy size={11} aria-hidden /> העתקה
                           </>
                         )}
                       </button>
-                    </div>
-                  )}
+                    ) : (
+                      <span />
+                    )}
+
+                    <MessageTimestamp isUser={isUser} />
+                  </div>
                 </div>
               </div>
             );
           })}
 
+          {/* WhatsApp Typing Indicator Bubble */}
           {isBusy && messages[messages.length - 1]?.role === "user" && (
             <div className="flex justify-end">
-              <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-600 shadow-xs">
-                <Loader2 size={14} className="animate-spin text-sky-600" aria-hidden />
-                בודק את המידע במאגר…
+              <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-tl-xs bg-white px-4 py-3 shadow-[0_1px_1px_rgba(11,20,26,0.13)]">
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0] [animation-delay:-0.2s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0] [animation-delay:-0.1s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0]" />
               </div>
             </div>
           )}
@@ -865,7 +910,7 @@ export function AssistantPortalClient({
           {error && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
+              className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700 shadow-xs"
             >
               <AlertTriangle size={15} className="shrink-0" aria-hidden />
               <span>אירעה שגיאה בעיבוד השאלה. נסה שוב בעוד רגע.</span>
@@ -876,7 +921,8 @@ export function AssistantPortalClient({
         </div>
       </main>
 
-      <footer className="shrink-0 border-t border-slate-200 bg-white px-3 py-3 sm:px-4">
+      {/* Authentic WhatsApp Bottom Input Bar */}
+      <footer className="shrink-0 bg-[#F0F2F5] px-2.5 py-2 sm:px-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -888,28 +934,33 @@ export function AssistantPortalClient({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="שאל על תקלה, פתיחת הגבלה, מלאי או השוואת דגמים…"
+            placeholder="הקלד הודעה… (למשל: איך פותחים הגבלה במקס 6?)"
             maxLength={500}
-            className="h-12 flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            className="h-11 flex-1 rounded-full bg-white px-4 text-sm text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35"
           />
           <button
             type="submit"
             disabled={isBusy || !input.trim()}
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00A884] text-white shadow-sm transition hover:bg-[#008F72] disabled:cursor-not-allowed disabled:opacity-45"
             aria-label="שליחת הודעה"
           >
-            {isBusy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+            {isBusy ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Send size={18} className="-scale-x-100" />
+            )}
           </button>
         </form>
       </footer>
 
+      {/* Photo Lightbox */}
       {lightbox && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={lightbox.name}
           onClick={() => setLightbox(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -918,7 +969,7 @@ export function AssistantPortalClient({
             <button
               type="button"
               onClick={() => setLightbox(null)}
-              className="absolute -top-3 left-0 rounded-full bg-white/95 p-2 text-slate-900 shadow-lg hover:bg-white"
+              className="absolute -top-3 left-0 rounded-full bg-white/95 p-2 text-[#111B21] shadow-lg hover:bg-white"
               aria-label="סגירת תמונה"
             >
               <X size={18} />
@@ -929,7 +980,7 @@ export function AssistantPortalClient({
               alt={lightbox.name}
               className="max-h-[80dvh] max-w-full rounded-2xl object-contain shadow-2xl"
             />
-            <p className="rounded-full bg-slate-900/80 px-4 py-1.5 text-xs font-medium text-slate-100">
+            <p className="rounded-full bg-black/75 px-4 py-1.5 text-xs font-medium text-white">
               {lightbox.name}
             </p>
           </div>
