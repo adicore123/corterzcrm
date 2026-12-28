@@ -31,6 +31,7 @@ export const HEBREW_MODEL_ALIASES: Record<string, string[]> = {
   פרימיום: ["premium"],
   פרמיום: ["premium"],
   גנרל: ["general"],
+  גנראל: ["general"],
   אול: ["all"],
   סטאר: ["star"],
   קופר: ["copper"],
@@ -39,6 +40,10 @@ export const HEBREW_MODEL_ALIASES: Record<string, string[]> = {
   בלק: ["black"],
   ממבה: ["mamba"],
   קורטז: ["cortez"],
+  מוביקס: ["movix"],
+  אולימפוס: ["olympus"],
+  ספיידר: ["spider"],
+  סיסי: ["sisi", "cc"],
   גי: ["g"],
   ג: ["g"],
   איי: ["a"],
@@ -167,8 +172,8 @@ export function expandSingleToken(raw: string): string[] {
     addAliases(stripped);
   }
 
-  // Split combined alphanumeric tokens like "max6", "10x", "מקס6"
-  const splitAlphaNum = clean.match(/^([^\d]+)(\d+)$/) ?? clean.match(/^(\d+)([^\d]+)$/);
+  // Split combined alphanumeric tokens like "max6" or "מקס6" (only when letter part has >= 2 chars so "10x" doesn't match bare "x")
+  const splitAlphaNum = clean.match(/^([^\d]{2,})(\d+)$/) ?? clean.match(/^(\d+)([^\d]{2,})$/);
   if (splitAlphaNum) {
     const [, p1, p2] = splitAlphaNum;
     if (p1 && p2) {

@@ -329,6 +329,45 @@ test("assistant portal auth, PIN 5252, token/PIN rotation invalidation, safe too
       { params: Promise.resolve({ faultId, attachmentId: randomUUID() }) },
     );
     assert.equal(unauthAttRes.status, 401);
+
+    // 11. Official 21 Cortez unlock guides ("פתיחות") seed, non-destructive merge, and AI bot queries
+    const { defaultCortezOpenings, mergeDefaultOpenings } = await import(
+      "../src/lib/json-db/cortez-openings"
+    );
+    const { faultGuideSchema } = await import("../src/lib/validation/models");
+    assert.equal(defaultCortezOpenings.length, 21);
+    for (const guide of defaultCortezOpenings) {
+      faultGuideSchema.parse(guide);
+    }
+
+    const beforeOpenings = await readCollection("faults");
+    const { merged, inserted } = mergeDefaultOpenings(beforeOpenings);
+    assert.equal(inserted.length, 21);
+    await writeCollection("faults", merged);
+
+    // Re-running merge must be 100% idempotent (0 new inserts)
+    const secondMerge = mergeDefaultOpenings(await readCollection("faults"));
+    assert.equal(secondMerge.inserted.length, 0);
+
+    const nuxReply = await runLocalAssistant([
+      { id: "m20", role: "user", parts: [{ type: "text", text: "איך פותחים הגבלה בנוקס?" }] },
+    ]);
+    assert.ok(nuxReply.text.includes("6706"));
+
+    const spotReply = await runLocalAssistant([
+      { id: "m21", role: "user", parts: [{ type: "text", text: "פתיחה של ספוט" }] },
+    ]);
+    assert.ok(spotReply.text.includes("8825"));
+
+    const tenXReply = await runLocalAssistant([
+      { id: "m22", role: "user", parts: [{ type: "text", text: "איך פותחים 10X?" }] },
+    ]);
+    assert.ok(tenXReply.text.includes("30 לחיצות"));
+
+    const olympusReply = await runLocalAssistant([
+      { id: "m23", role: "user", parts: [{ type: "text", text: "פתיחה של אולימפוס" }] },
+    ]);
+    assert.ok(olympusReply.text.includes("בלם ימין"));
   } finally {
     if (prevDir === undefined) delete process.env.CORTEZ_STORAGE_DIR;
     else process.env.CORTEZ_STORAGE_DIR = prevDir;

@@ -8,6 +8,7 @@ import { AppError } from "../errors";
 import { stateSchema, type State } from "./blob-store";
 import { collections, initialCounters, initialSettings, type Collection, type Data } from "./collections";
 import { defaultCatalogModels } from "./cortez-catalog";
+import { defaultCortezOpenings, mergeDefaultOpenings } from "./cortez-openings";
 import { mongoDatabase } from "./mongo-client";
 
 type LegacyStoredState = State & { _id: "state"; version?: number; sourceEtag?: string };
@@ -222,11 +223,15 @@ async function ensureMongoCollectionsReady(db: Db): Promise<void> {
       const metaCol = db.collection<Document & { _id: string }>("crm_meta");
       // Fast Cold-Start path: 1 lightweight query instead of 20 createIndex round-trips
       const markers = await metaCol
-        .find({ _id: { $in: ["migration_v2", "indexes_v2"] } }, { projection: { _id: 1 } })
+        .find(
+          { _id: { $in: ["migration_v2", "indexes_v2", "migration_openings_v1"] } },
+          { projection: { _id: 1 } },
+        )
         .toArray();
       const hasMigration = markers.some((m) => m._id === "migration_v2");
       const hasIndexes = markers.some((m) => m._id === "indexes_v2");
-      if (hasMigration && hasIndexes) return;
+      const hasOpenings = markers.some((m) => m._id === "migration_openings_v1");
+      if (hasMigration && hasIndexes && hasOpenings) return;
 
       if (!hasIndexes) {
         await ensureIndexes(db);
@@ -236,18 +241,16 @@ async function ensureMongoCollectionsReady(db: Db): Promise<void> {
           { upsert: true },
         );
       }
-      if (hasMigration) return;
+      if (!hasMigration) {
+        const lockOwner = await acquireNamedLock(db, "migration_lock", 30_000);
+        try {
+          const recheck = await metaCol.findOne({ _id: "migration_v2" });
+          if (!recheck) {
+            const legacyDoc = await db
+              .collection<LegacyStoredState>("app_state")
+              .findOne({ _id: "state" });
 
-      const lockOwner = await acquireNamedLock(db, "migration_lock", 30_000);
-      try {
-        const recheck = await metaCol.findOne({ _id: "migration_v2" });
-        if (recheck) return;
-
-        const legacyDoc = await db
-          .collection<LegacyStoredState>("app_state")
-          .findOne({ _id: "state" });
-
-        if (legacyDoc) {
+            if (legacyDoc) {
           const parsed = parseMongoState(legacyDoc);
           const arrayKeys = Object.keys(ARRAY_COLLECTION_NAMES) as ArrayCollectionKey[];
           for (const key of arrayKeys) {
@@ -291,9 +294,61 @@ async function ensureMongoCollectionsReady(db: Db): Promise<void> {
             { $set: { _id: "migration_v2", migratedAt: new Date().toISOString(), fresh: true } },
             { upsert: true },
           );
+          }
+          }
+        } finally {
+          await releaseNamedLock(db, "migration_lock", lockOwner);
         }
-      } finally {
-        await releaseNamedLock(db, "migration_lock", lockOwner);
+      }
+
+      // Idempotent, non-destructive one-time seed of official Cortez unlock guides ("פתיחות")
+      if (!hasOpenings) {
+        const openingsLockOwner = await acquireNamedLock(db, "migration_openings_lock", 30_000);
+        try {
+          const recheck = await metaCol.findOne({ _id: "migration_openings_v1" });
+          if (!recheck) {
+            const faultsCol = db.collection<Document & { _id: string }>(ARRAY_COLLECTION_NAMES.faults);
+            const existingRaw = await faultsCol.find({}).toArray();
+            const existing = collections.faults.schema.parse(
+              existingRaw.map((doc) => {
+                const copy = { ...doc } as Record<string, unknown>;
+                delete copy._id;
+                return copy;
+              }),
+            );
+            const { inserted, updated } = mergeDefaultOpenings(existing);
+            if (inserted.length > 0) {
+              await faultsCol
+                .insertMany(
+                  inserted.map((item) => ({ _id: item.id, ...stripUndefined(item) }) as unknown as Document & { _id: string }),
+                  { ordered: false },
+                )
+                .catch(() => undefined);
+            }
+            for (const item of updated) {
+              await faultsCol.replaceOne(
+                { _id: item.id },
+                { _id: item.id, ...stripUndefined(item) } as unknown as Document & { _id: string },
+                { upsert: true },
+              );
+            }
+            await metaCol.updateOne(
+              { _id: "migration_openings_v1" },
+              {
+                $set: {
+                  _id: "migration_openings_v1",
+                  migratedAt: new Date().toISOString(),
+                  insertedCount: inserted.length,
+                  updatedCount: updated.length,
+                  seedTotal: defaultCortezOpenings.length,
+                },
+              },
+              { upsert: true },
+            );
+          }
+        } finally {
+          await releaseNamedLock(db, "migration_openings_lock", openingsLockOwner);
+        }
       }
     })().catch((err) => {
       initByDb.delete(dbName);
