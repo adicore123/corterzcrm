@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import {
   Bike,
+  Bot,
   Boxes,
   CalendarDays,
   ChevronLeft,
@@ -50,6 +51,7 @@ const navigationIcons: Record<NavKey, LucideIcon> = {
   orders: PackagePlus,
   quotes: FileText,
   inventory: Boxes,
+  ai: Bot,
   catalog: Sparkles,
   repairs: Wrench,
   standards: ClipboardList,

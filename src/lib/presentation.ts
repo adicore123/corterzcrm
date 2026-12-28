@@ -12,6 +12,7 @@ export const labels = {
   quotes: "הצעות מחיר",
   orders: "הזמנות",
   inventory: "ניהול מלאי",
+  ai: "סוכן AI",
   settings: "הגדרות",
 };
 

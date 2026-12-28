@@ -1,0 +1,650 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import {
+  AlertTriangle,
+  Bike,
+  Bot,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  ClipboardCheck,
+  ExternalLink,
+  GitCompareArrows,
+  Loader2,
+  MessageCircle,
+  Package,
+  Phone,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  UserRound,
+  Wrench,
+  X,
+  XCircle,
+} from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  CrmAiActionProposal,
+  CrmAiActionResult,
+  CustomersAiOutput,
+  ExecutiveBriefOutput,
+  OrdersAiOutput,
+  RepairsAiOutput,
+} from "@/lib/assistant/crm-actions";
+import type { FollowUpsOutput } from "@/lib/assistant/local-engine";
+import type {
+  CatalogModelSearchOutput,
+  FaultGuideSearchOutput,
+  InventorySearchOutput,
+  ModelComparisonOutput,
+  QuickModelOption,
+} from "@/lib/assistant/tools";
+import { requestJson } from "@/lib/client-api";
+import { roleLabel } from "@/lib/presentation";
+import type { Role } from "@/lib/validation/models";
+
+const WHATSAPP_WALLPAPER_STYLE: React.CSSProperties = {
+  backgroundColor: "#EFEAE2",
+  backgroundImage: `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%230b141a' stroke-opacity='0.045' stroke-width='1.2'%3E%3Ccircle cx='16' cy='16' r='5'/%3E%3Cpath d='M52 12l8 8-8 8-8-8z'/%3E%3Crect x='12' y='50' width='12' height='10' rx='3'/%3E%3Cpath d='M50 56c3-4 9-4 12 0'/%3E%3Ccircle cx='62' cy='46' r='2.5'/%3E%3C/g%3E%3C/svg%3E")`,
+};
+
+function formatTimeNow(): string {
+  return new Date().toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+}
+
+function MessageTimestamp({ isUser }: { isUser: boolean }) {
+  const [label] = useState(formatTimeNow);
+  return (
+    <span className="inline-flex items-center gap-1 text-[10px] text-[#667781]">
+      <span>{label}</span>
+      {isUser && <CheckCheck size={14} className="text-[#53BDEB]" aria-hidden />}
+    </span>
+  );
+}
+
+function ActionProposalCard({ proposal }: { proposal: CrmAiActionProposal }) {
+  const [state, setState] = useState<"idle" | "running" | "done" | "cancelled" | "error">("idle");
+  const [result, setResult] = useState<CrmAiActionResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  async function confirm() {
+    if (state === "running" || state === "done") return;
+    setState("running");
+    setErrorMsg("");
+    try {
+      const res = await requestJson<CrmAiActionResult>("/api/ai/execute", "POST", {
+        action: proposal.action,
+        payload: proposal.payload,
+      });
+      setResult(res);
+      setState("done");
+    } catch (err) {
+      setErrorMsg((err as Error).message || "הפעולה נכשלה.");
+      setState("error");
+    }
+  }
+
+  return (
+    <div className="mt-2 rounded-2xl border-2 border-[#00A884]/40 bg-[#F7F8FA] p-3.5 shadow-xs">
+      <div className="flex items-center gap-2 text-xs font-bold text-[#008069]">
+        <ClipboardCheck size={15} aria-hidden />
+        <span>{proposal.title}</span>
+      </div>
+      <ul className="mt-2 grid gap-1 list-none p-0 m-0 text-xs text-[#111B21]">
+        {proposal.summaryLines.map((line, idx) => (
+          <li key={idx} className="rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-[#E9EDEF]">
+            {line}
+          </li>
+        ))}
+      </ul>
+
+      {state === "done" && result && (
+        <div className="mt-3 rounded-xl border border-emerald-200 bg-[#E7FCE3] p-2.5 text-xs text-[#008069]">
+          <p className="flex items-center gap-1.5 font-bold m-0">
+            <CheckCircle2 size={15} aria-hidden /> {result.message}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {result.whatsappUrl && (
+              <a
+                href={result.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#00A884] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#008F72]"
+              >
+                <MessageCircle size={14} aria-hidden /> שליחה למורן בוואטסאפ
+              </a>
+            )}
+            {result.linkHref && (
+              <Link
+                href={result.linkHref}
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#111B21] ring-1 ring-[#D1D7DB] hover:bg-slate-50"
+              >
+                <ExternalLink size={13} aria-hidden /> {result.linkLabel ?? "צפייה ברשומה"}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {state === "cancelled" && (
+        <p className="mt-2.5 text-xs font-medium text-[#667781] m-0">הפעולה בוטלה.</p>
+      )}
+
+      {state === "error" && (
+        <p role="alert" className="mt-2.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 m-0">
+          {errorMsg}
+        </p>
+      )}
+
+      {(state === "idle" || state === "running" || state === "error") && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={state === "running"}
+            onClick={() => void confirm()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#00A884] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#008F72] disabled:opacity-50"
+          >
+            {state === "running" ? (
+              <>
+                <Loader2 size={13} className="animate-spin" aria-hidden /> מבצע…
+              </>
+            ) : (
+              <>
+                <Check size={14} aria-hidden /> אישור וביצוע
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={state === "running"}
+            onClick={() => setState("cancelled")}
+            className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-2 text-xs font-semibold text-[#54656F] ring-1 ring-[#D1D7DB] hover:bg-slate-50 disabled:opacity-50"
+          >
+            <XCircle size={14} aria-hidden /> ביטול
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CrmAiClient({
+  userName,
+  userRole,
+  quickModels,
+}: {
+  userName: string;
+  userRole: Role;
+  quickModels: QuickModelOption[];
+}) {
+  const isStaff = userRole === "admin" || userRole === "employee";
+  const [input, setInput] = useState("");
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const quickPrompts = isStaff
+    ? [
+        "תן לי תמונת מצב היום",
+        "תראה הזמנות חדשות",
+        "בקשות זיכוי ממתינות",
+        "תיקונים פתוחים במעבדה",
+        "איך פותחים הגבלה בנוקס?",
+        "תזמין MAX 6 ב-6800",
+      ]
+    : [
+        "מה מצב ההזמנות שלי?",
+        "תזמין MAX 6 ב-6800",
+        "איך פותחים הגבלה במקס 6?",
+        "אילו פריטים יש במלאי?",
+        "תשווה בין מקס 6 לסופרה 4",
+      ];
+
+  const transport = useMemo(
+    () => new DefaultChatTransport({ api: "/api/ai/chat" }),
+    [],
+  );
+
+  const { messages, sendMessage, setMessages, status, error, clearError } = useChat({
+    transport,
+  });
+
+  const isBusy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, status]);
+
+  function submitQuestion(text: string) {
+    const clean = text.trim();
+    if (!clean || isBusy) return;
+    clearError();
+    sendMessage({ text: clean });
+    setInput("");
+  }
+
+  return (
+    <div
+      dir="rtl"
+      className="flex h-[calc(100dvh-120px)] min-h-[540px] flex-col overflow-hidden rounded-3xl border border-[#D1D7DB] bg-[#EFEAE2] text-[#111B21] shadow-sm"
+    >
+      {/* WhatsApp Deep Teal Header */}
+      <header className="shrink-0 shadow-xs">
+        <div className="flex items-center justify-between gap-2 bg-[#008069] px-4 py-3 text-white">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] ring-2 ring-white/25">
+              <Bot size={21} aria-hidden />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[15px] font-bold leading-tight text-white m-0">
+                  סוכן AI מבצע פעולות
+                </h1>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white">
+                  <ShieldCheck size={11} aria-hidden /> {userName} · {roleLabel[userRole]}
+                </span>
+              </div>
+              <p className="text-[12px] text-white/85 m-0">
+                {isBusy
+                  ? "מקליד…"
+                  : isStaff
+                    ? "הזמנות · מרלוג · זיכויים · מלאי · תיקונים · פתיחות"
+                    : "פתיחת הזמנה · הזמנות שלי · לקוחות · פתיחות · מלאי"}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              clearError();
+              setMessages([]);
+            }}
+            disabled={messages.length === 0 || isBusy}
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-white/95 hover:bg-white/15 disabled:opacity-40"
+          >
+            <RotateCcw size={15} aria-hidden />
+            <span className="hidden sm:inline">שיחה חדשה</span>
+          </button>
+        </div>
+
+        {quickModels.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
+            <span className="shrink-0 text-[11px] font-semibold text-[#54656F]">פתיחות ודגמים:</span>
+            {quickModels.slice(0, 14).map((model) => (
+              <button
+                key={model.name}
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  submitQuestion(
+                    model.hasUnlock
+                      ? `איך פותחים הגבלה ב-${model.name}?`
+                      : `מפרט ומחיר של ${model.name}`,
+                  )
+                }
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] hover:bg-[#D9FDD3] hover:text-[#008069] disabled:opacity-50"
+              >
+                {model.hasUnlock && <Unlock size={11} className="text-[#00A884]" aria-hidden />}
+                <bdi dir="ltr">{model.name}</bdi>
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+
+      {/* WhatsApp Wallpaper Chat Body */}
+      <main style={WHATSAPP_WALLPAPER_STYLE} className="flex-1 overflow-y-auto px-3 py-3 sm:px-4">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5">
+          {messages.length === 0 && (
+            <div className="flex justify-end">
+              <div className="w-full max-w-[92%] rounded-2xl rounded-tl-xs bg-white px-4 py-3.5 shadow-[0_1px_1px_rgba(11,20,26,0.13)] sm:max-w-[85%]">
+                <div className="flex items-center gap-1.5 text-[#008069]">
+                  <Sparkles size={16} aria-hidden />
+                  <h2 className="text-sm font-bold m-0">היי {userName}! מה נבצע עכשיו?</h2>
+                </div>
+                <p className="mt-1.5 text-[13px] text-[#3B4A54] leading-relaxed">
+                  {isStaff
+                    ? "אפשר לבקש ממני תמונת מצב, לפתוח הזמנה, להעביר סטטוס הזמנה/תיקון, לאשר זיכוי, לעדכן כמות מלאי, להוסיף פתיחה חדשה או לשאול על כל דגם."
+                    : "אפשר לבקש ממני לפתוח הזמנה מהירה, לבדוק את ההזמנות שלך, להגיש בקשת זיכוי, לפתוח לקוח חדש, לבדוק מלאי או לקבל הוראות פתיחת הגבלה."}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {quickPrompts.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => submitQuestion(prompt)}
+                      className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1.5 text-right text-xs font-medium text-[#008069] hover:bg-[#D9FDD3]"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {messages.map((message, messageIdx) => {
+            const isUser = message.role === "user";
+            const isLastAssistant = !isUser && messageIdx === messages.length - 1;
+            return (
+              <div
+                key={message.id}
+                className={`flex ${isUser ? "justify-start" : "justify-end"}`}
+              >
+                <div
+                  className={`relative shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
+                    isUser
+                      ? "max-w-[85%] rounded-2xl rounded-tr-xs bg-[#D9FDD3] px-3.5 py-2 text-[14px] text-[#111B21] sm:max-w-[75%]"
+                      : "w-full max-w-[94%] rounded-2xl rounded-tl-xs bg-white px-3.5 py-2.5 text-[14px] text-[#111B21] sm:max-w-[88%]"
+                  }`}
+                >
+                  {message.parts.map((part, idx) => {
+                    const key = `${message.id}-${idx}`;
+                    if (part.type === "text") {
+                      return (
+                        <div key={key} className="whitespace-pre-wrap leading-relaxed">
+                          {part.text}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-proposeAction" && part.state === "output-available") {
+                      return (
+                        <ActionProposalCard
+                          key={key}
+                          proposal={part.output as CrmAiActionProposal}
+                        />
+                      );
+                    }
+                    if (part.type === "tool-executiveBrief" && part.state === "output-available") {
+                      const b = part.output as ExecutiveBriefOutput;
+                      return (
+                        <div key={key} className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <div className="rounded-xl bg-[#F7F8FA] p-2.5 text-center ring-1 ring-[#E9EDEF]">
+                            <strong className="block text-lg text-[#008069]">{b.newOrders}</strong>
+                            <span className="text-[11px] text-[#54656F]">הזמנות חדשות</span>
+                          </div>
+                          <div className="rounded-xl bg-[#F7F8FA] p-2.5 text-center ring-1 ring-[#E9EDEF]">
+                            <strong className="block text-lg text-amber-600">{b.pendingCreditRequests}</strong>
+                            <span className="text-[11px] text-[#54656F]">זיכויים ממתינים</span>
+                          </div>
+                          <div className="rounded-xl bg-[#F7F8FA] p-2.5 text-center ring-1 ring-[#E9EDEF]">
+                            <strong className="block text-lg text-red-600">{b.lowOrOutStockItems}</strong>
+                            <span className="text-[11px] text-[#54656F]">מלאי נמוך/אזל</span>
+                          </div>
+                          <div className="rounded-xl bg-[#F7F8FA] p-2.5 text-center ring-1 ring-[#E9EDEF]">
+                            <strong className="block text-lg text-sky-700">{b.openRepairs}</strong>
+                            <span className="text-[11px] text-[#54656F]">תיקונים פתוחים</span>
+                          </div>
+                          <div className="rounded-xl bg-[#F7F8FA] p-2.5 text-center ring-1 ring-[#E9EDEF]">
+                            <strong className="block text-lg text-slate-900">{b.todayOrders}</strong>
+                            <span className="text-[11px] text-[#54656F]">הזמנות היום</span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-crmOrders" && part.state === "output-available") {
+                      const out = part.output as OrdersAiOutput;
+                      if (!out.orders.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid gap-1.5">
+                          {out.orders.map((ord) => (
+                            <div
+                              key={ord.id}
+                              className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Link href={`/orders/${ord.id}`} className="font-bold text-[#008069] hover:underline" dir="ltr">
+                                  {ord.number}
+                                </Link>
+                                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold ring-1 ring-[#E9EDEF]">
+                                  {ord.status}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[#3B4A54] m-0">
+                                {ord.items.map((i) => `${i.modelName} ×${i.quantity}`).join(" · ")}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[#667781] m-0">
+                                סוכן: {ord.createdByName} · {ord.customerName}
+                              </p>
+                              {ord.creditRequest && (
+                                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
+                                  <span>
+                                    בקשת {ord.creditRequest.type === "cancel" ? "ביטול" : "זיכוי"} ({ord.creditRequest.status}): {ord.creditRequest.reason}
+                                  </span>
+                                  {isStaff && ord.creditRequest.status === "pending" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => submitQuestion(`תאשר זיכוי ${ord.number}`)}
+                                      className="rounded-full bg-[#00A884] px-2.5 py-0.5 font-bold text-white"
+                                    >
+                                      אישור
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-crmCustomers" && part.state === "output-available") {
+                      const out = part.output as CustomersAiOutput;
+                      if (!out.customers.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid gap-1.5">
+                          {out.customers.map((c) => (
+                            <div
+                              key={c.id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs"
+                            >
+                              <div className="flex items-center gap-2">
+                                <UserRound size={15} className="text-[#008069]" aria-hidden />
+                                <div>
+                                  <strong>{c.name}</strong>
+                                  {c.store ? <span className="text-[#54656F]"> · {c.store}</span> : null}
+                                </div>
+                              </div>
+                              <span className="inline-flex items-center gap-1 text-[#54656F]" dir="ltr">
+                                <Phone size={12} aria-hidden /> {c.phone}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-crmRepairs" && part.state === "output-available") {
+                      const out = part.output as RepairsAiOutput;
+                      if (!out.repairs.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid gap-1.5">
+                          {out.repairs.map((r) => (
+                            <div
+                              key={r.id}
+                              className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <Link href={`/repairs/${r.id}`} className="font-bold text-[#008069] hover:underline" dir="ltr">
+                                  {r.number}
+                                </Link>
+                                <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold ring-1 ring-[#E9EDEF]">
+                                  {r.status}
+                                </span>
+                              </div>
+                              <p className="mt-1 font-semibold text-[#111B21] m-0">{r.model}</p>
+                              <p className="mt-0.5 text-[#54656F] m-0">{r.fault}</p>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-searchFaultGuides" && part.state === "output-available") {
+                      const out = part.output as FaultGuideSearchOutput;
+                      if (!out.guides.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid gap-2">
+                          {out.guides.map((g) => (
+                            <div key={g.id} className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-3 text-xs">
+                              <div className="flex items-center gap-1.5 font-bold text-[#111B21]">
+                                <Wrench size={14} className="text-[#008069]" aria-hidden />
+                                <bdi dir="ltr">{g.model}</bdi>
+                              </div>
+                              {g.unlockInstructions && (
+                                <div className="mt-2 rounded-lg bg-[#E7FCE3]/70 p-2 whitespace-pre-wrap leading-relaxed">
+                                  {g.unlockInstructions}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-searchInventoryStock" && part.state === "output-available") {
+                      const out = part.output as InventorySearchOutput;
+                      if (!out.items.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {out.items.slice(0, 8).map((item) => (
+                            <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs">
+                              <span className="inline-flex items-center gap-1.5 font-bold truncate">
+                                <Package size={14} className="text-[#008069] shrink-0" aria-hidden />
+                                {item.name}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-white px-2 py-0.5 font-bold ring-1 ring-[#E9EDEF]">
+                                {item.quantity} יח׳
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-searchCatalogModels" && part.state === "output-available") {
+                      const out = part.output as CatalogModelSearchOutput;
+                      if (!out.models.length) return null;
+                      return (
+                        <div key={key} className="mt-2 grid gap-1.5">
+                          {out.models.slice(0, 4).map((m) => (
+                            <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs">
+                              <span className="inline-flex items-center gap-1.5 font-bold">
+                                <Bike size={14} className="text-[#008069]" aria-hidden />
+                                <bdi dir="ltr">{m.name}</bdi>
+                              </span>
+                              {typeof m.msrp === "number" && (
+                                <span className="rounded-full bg-[#D9FDD3] px-2 py-0.5 font-bold text-[#008069]">
+                                  ₪{m.msrp.toLocaleString("he-IL")}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-compareCatalogModels" && part.state === "output-available") {
+                      const out = part.output as ModelComparisonOutput;
+                      if (!out.left || !out.right) return null;
+                      return (
+                        <div key={key} className="mt-2 rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-2.5 text-xs">
+                          <div className="flex items-center gap-1.5 font-bold text-[#008069]">
+                            <GitCompareArrows size={14} aria-hidden /> {out.left.name} מול {out.right.name}
+                          </div>
+                          {out.highlights.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {out.highlights.map((h) => (
+                                <span key={h} className="rounded-full bg-[#D9FDD3] px-2 py-0.5 text-[11px] font-semibold text-[#008069]">
+                                  {h}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    if (part.type === "tool-suggestFollowUps" && part.state === "output-available" && isLastAssistant) {
+                      const prompts = (part.output as FollowUpsOutput)?.prompts ?? [];
+                      if (!prompts.length) return null;
+                      return (
+                        <div key={key} className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#F0F2F5] pt-2">
+                          {prompts.map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => submitQuestion(p)}
+                              className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1 text-[11px] font-medium text-[#008069] hover:bg-[#D9FDD3]"
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    }
+                    return null;
+                  })}
+
+                  <div className="mt-1 flex justify-end">
+                    <MessageTimestamp isUser={isUser} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {isBusy && messages[messages.length - 1]?.role === "user" && (
+            <div className="flex justify-end">
+              <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-tl-xs bg-white px-4 py-3 shadow-[0_1px_1px_rgba(11,20,26,0.13)]">
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0] [animation-delay:-0.2s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0] [animation-delay:-0.1s]" />
+                <span className="h-2 w-2 animate-bounce rounded-full bg-[#8696A0]" />
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div role="alert" className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+              <AlertTriangle size={15} className="shrink-0" aria-hidden />
+              <span>אירעה שגיאה בעיבוד הבקשה. נסה שוב.</span>
+              <button type="button" onClick={clearError} className="mr-auto"><X size={14} /></button>
+            </div>
+          )}
+
+          <div ref={bottomRef} />
+        </div>
+      </main>
+
+      {/* WhatsApp Input Footer */}
+      <footer className="shrink-0 bg-[#F0F2F5] px-3 py-2.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitQuestion(input);
+          }}
+          className="mx-auto flex w-full max-w-3xl items-center gap-2"
+        >
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              isStaff
+                ? "בקש פעולה או מידע… (למשל: תמונת מצב / תזמין MAX 6 ב-6800 / תעדכן מלאי…)"
+                : "בקש פעולה או מידע… (למשל: תזמין MAX 6 ב-6800 / איך פותחים נוקס?)"
+            }
+            maxLength={500}
+            className="h-11 flex-1 rounded-full bg-white px-4 text-sm text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35"
+          />
+          <button
+            type="submit"
+            disabled={isBusy || !input.trim()}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00A884] text-white shadow-sm transition hover:bg-[#008F72] disabled:cursor-not-allowed disabled:opacity-45"
+            aria-label="שליחת הודעה"
+          >
+            {isBusy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} className="-scale-x-100" />}
+          </button>
+        </form>
+      </footer>
+    </div>
+  );
+}

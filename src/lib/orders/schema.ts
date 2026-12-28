@@ -102,6 +102,21 @@ export const orderCreateInputSchema = z
 
 export type OrderCreateInput = z.infer<typeof orderCreateInputSchema>;
 
+export const orderCreditRequestSchema = z.object({
+  type: z.enum(["credit", "cancel"]),
+  reason: z.string().trim().min(2, "יש להזין סיבה לבקשה.").max(600),
+  status: z.enum(["pending", "approved", "rejected"]),
+  requestedBy: uuid,
+  requestedByName: z.string().trim().min(1).max(120),
+  requestedAt: z.iso.datetime(),
+  decidedBy: uuid.optional(),
+  decidedByName: z.string().trim().max(120).optional(),
+  decidedAt: z.iso.datetime().optional(),
+  decisionNote: z.string().trim().max(400).optional(),
+});
+
+export type OrderCreditRequest = z.infer<typeof orderCreditRequestSchema>;
+
 export const orderSchema = z.object({
   id: uuid,
   number: z.string().regex(/^ORD-\d{4}-\d{4,}$/),
@@ -118,6 +133,7 @@ export const orderSchema = z.object({
   items: z.array(orderItemSchema).min(1).max(20),
   notes: z.string().trim().max(2000),
   internalNotes: z.string().trim().max(2000).optional(),
+  creditRequest: orderCreditRequestSchema.optional(),
   sourceQuoteId: uuid.optional(),
   status: z.enum(orderStatuses),
   createdAt: z.iso.datetime(),

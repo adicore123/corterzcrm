@@ -14,6 +14,7 @@ export const sidebarLabels = {
   faults: "תקלות ופתיחות",
   catalog: "קטלוג",
   models: "דגמים",
+  ai: "סוכן AI",
   settings: "הגדרות",
 } satisfies Record<NavKey, string>;
 
@@ -24,12 +25,12 @@ export type NavGroup = {
 
 const staffGroups: ReadonlyArray<NavGroup> = [
   { groupLabel: "אזור העבודה", items: ["dashboard", "repairs", "customers", "orders", "quotes", "inventory"] },
-  { groupLabel: "ידע וקטלוג", items: ["standards", "faults", "catalog", "models"] },
+  { groupLabel: "ידע וקטלוג", items: ["ai", "standards", "faults", "catalog", "models"] },
 ];
 
 const agentGroups: ReadonlyArray<NavGroup> = [
   { groupLabel: "אזור העבודה", items: ["dashboard", "quotes", "orders", "catalog"] },
-  { groupLabel: "ידע טכני", items: ["faults"] },
+  { groupLabel: "ידע טכני", items: ["ai", "faults"] },
 ];
 
 export function navigationGroupsForRole(role: Role): ReadonlyArray<NavGroup> {

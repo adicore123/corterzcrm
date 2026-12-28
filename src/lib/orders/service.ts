@@ -346,3 +346,108 @@ export async function deleteOrder(
     return { ok: true };
   }, "orders");
 }
+
+const creditRequestInputSchema = z.object({
+  type: z.enum(["credit", "cancel"]),
+  reason: z.string().trim().min(2, "יש להזין סיבה לבקשת הזיכוי או הביטול.").max(600),
+});
+
+export async function requestOrderCreditOrCancel(
+  id: string,
+  rawInput: unknown,
+  actor: PublicUser,
+): Promise<Order> {
+  const validId = uuid.parse(id);
+  const input = creditRequestInputSchema.parse(rawInput);
+
+  return serialized(async () => {
+    const active = await readActiveActor(actor.id);
+    if (!active) throw new AppError(401, "יש להיכנס למערכת.");
+
+    const orders = await readCollection("orders");
+    const existing = orders.find((item) => item.id === validId);
+    if (!existing) throw new AppError(404, "ההזמנה לא נמצאה.");
+
+    if (active.role === "agent" && existing.createdBy !== active.id) {
+      throw new AppError(403, "אין לך הרשאה להגיש בקשה על הזמנה זו.");
+    }
+    if (existing.creditRequest?.status === "pending") {
+      throw new AppError(409, "כבר קיימת בקשת זיכוי/ביטול ממתינה על הזמנה זו.");
+    }
+
+    const now = new Date().toISOString();
+    const updated: Order = stripUndefined({
+      ...existing,
+      creditRequest: {
+        type: input.type,
+        reason: input.reason,
+        status: "pending",
+        requestedBy: active.id,
+        requestedByName: active.name,
+        requestedAt: now,
+      },
+      updatedAt: now,
+    });
+
+    await writeCollection(
+      "orders",
+      orders.map((item) => (item.id === validId ? updated : item)),
+    );
+    await audit(active.id, "credit-request", "orders", validId);
+    return sanitizeOrderForActor(updated, active.role);
+  }, "orders");
+}
+
+const creditDecisionInputSchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+  note: z.string().trim().max(400).optional(),
+});
+
+export async function decideOrderCreditOrCancel(
+  id: string,
+  rawInput: unknown,
+  actor: PublicUser,
+): Promise<Order> {
+  if (actor.role === "agent") {
+    throw new AppError(403, "אישור או דחיית בקשת זיכוי זמינים למנהלים ולצוות המשרד בלבד.");
+  }
+  const validId = uuid.parse(id);
+  const input = creditDecisionInputSchema.parse(rawInput);
+
+  return serialized(async () => {
+    const active = await readActiveActor(actor.id);
+    if (!active || active.role === "agent") {
+      throw new AppError(403, "אישור או דחיית בקשת זיכוי זמינים למנהלים ולצוות המשרד בלבד.");
+    }
+
+    const orders = await readCollection("orders");
+    const existing = orders.find((item) => item.id === validId);
+    if (!existing) throw new AppError(404, "ההזמנה לא נמצאה.");
+    if (!existing.creditRequest || existing.creditRequest.status !== "pending") {
+      throw new AppError(409, "אין בקשת זיכוי/ביטול ממתינה על הזמנה זו.");
+    }
+
+    const now = new Date().toISOString();
+    const shouldCancelOrder = input.decision === "approved" && existing.creditRequest.type === "cancel";
+    const updated: Order = stripUndefined({
+      ...existing,
+      status: shouldCancelOrder ? "בוטלה" : existing.status,
+      creditRequest: stripUndefined({
+        ...existing.creditRequest,
+        status: input.decision,
+        decidedBy: active.id,
+        decidedByName: active.name,
+        decidedAt: now,
+        decisionNote: input.note?.trim() || undefined,
+      }),
+      updatedAt: now,
+    });
+
+    await writeCollection(
+      "orders",
+      orders.map((item) => (item.id === validId ? updated : item)),
+    );
+    await audit(active.id, `credit-${input.decision}`, "orders", validId);
+    return sanitizeOrderForActor(updated, active.role);
+  }, "orders");
+}

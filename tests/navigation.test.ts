@@ -21,7 +21,7 @@ test("all destinations stay visible once for staff, and agents see only agent-au
   const agentKeys = [...navigationGroupsForRole("agent").flatMap((group) => group.items), "settings"];
   assert.deepEqual(
     agentKeys.slice().sort(),
-    ["catalog", "dashboard", "faults", "orders", "quotes", "settings"],
+    ["ai", "catalog", "dashboard", "faults", "orders", "quotes", "settings"],
   );
   assert.equal(new Set(agentKeys).size, agentKeys.length);
 });
