@@ -156,7 +156,14 @@ function FaultCards({
               <p className="mt-1.5 text-xs text-[#54656F]">{guide.summary}</p>
             )}
 
-            <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
+            {guide.photos.length > 0 && (
+              <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-2">
+                <p className="text-[11px] font-bold text-amber-900">
+                  📷 טבלת קודי תקלה ותמונות הדגם (לחץ להגדלה)
+                </p>
+                <PhotoStrip photos={guide.photos} onSelect={onSelectPhoto} />
+              </div>
+            )}
 
             {guide.unlockInstructions && (
               <div className="mt-2.5 rounded-xl border border-[#00A884]/25 bg-[#E7FCE3]/70 p-2.5 text-xs text-[#111B21]">

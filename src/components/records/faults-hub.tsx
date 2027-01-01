@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Bike,
+  Camera,
+  Check,
+  ChevronDown,
   ExternalLink,
   FileText,
   Image as ImageIcon,
@@ -12,9 +16,13 @@ import {
   Save,
   Search,
   Unlock,
+  Upload,
   X,
+  ZoomIn,
 } from "lucide-react";
-import { newRequestId, requestJson } from "@/lib/client-api";
+import { newRequestId, requestJson, uploadRecord } from "@/lib/client-api";
+import { ACCEPT_PHOTO_GALLERY, prepareClientImage } from "@/lib/client-photo";
+import { matchedAllGroups, tokenizeExpanded } from "@/lib/assistant/nlp";
 import { embedVideoUrl, formatBytes, formatDate } from "@/lib/presentation";
 import {
   devices,
@@ -65,7 +73,12 @@ export function FaultsModuleHub({
   const [onlyWithUnlock, setOnlyWithUnlock] = useState<boolean>(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<{ url: string; name: string } | null>(null);
 
-  // Quick Modal 1: Add Common Fault & Assign to Model
+  // Dedicated Searchable Model Picker Modal (replaces scattered pills)
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [modelPickerQuery, setModelPickerQuery] = useState("");
+  const [modelPickerDevice, setModelPickerDevice] = useState<"" | Device>("");
+
+  // Quick Modal 1: Add Common Fault / Error-Code Photo & Assign to Model
   const [faultModalOpen, setFaultModalOpen] = useState(false);
   const [faultModelName, setFaultModelName] = useState("");
   const [faultDevice, setFaultDevice] = useState<Device>("קורקינט חשמלי");
@@ -74,8 +87,14 @@ export function FaultsModuleHub({
   const [faultTitle, setFaultTitle] = useState("");
   const [faultSymptoms, setFaultSymptoms] = useState("");
   const [faultSolution, setFaultSolution] = useState("");
+  const [faultPhotos, setFaultPhotos] = useState<File[]>([]);
+  const [faultPhotoPreviews, setFaultPhotoPreviews] = useState<{ name: string; url: string }[]>([]);
+  const [faultPhotoBusy, setFaultPhotoBusy] = useState(false);
+  const [faultUploadProgress, setFaultUploadProgress] = useState(0);
   const [faultSaving, setFaultSaving] = useState(false);
   const [faultError, setFaultError] = useState("");
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   // Quick Modal 2: Add Unlock Instruction & Assign to Model
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
@@ -163,7 +182,7 @@ export function FaultsModuleHub({
   }, [filteredRecords, onlyWithUnlock, selectedModelFilter, searchQuery]);
 
   const totalCommonFaultsCount = useMemo(
-    () => records.reduce((acc, g) => acc + g.commonFaults.length, 0),
+    () => records.reduce((acc, g) => acc + g.commonFaults.length + g.photos.length, 0),
     [records],
   );
   const totalUnlocksCount = useMemo(
@@ -171,19 +190,65 @@ export function FaultsModuleHub({
     [records],
   );
 
-  // All model names available for instant filtering in both general tabs
-  const allFilterableModelNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const g of records) names.add(g.model);
-    for (const m of catalogModels) names.add(m.name);
-    return Array.from(names).sort((a, b) => a.localeCompare(b, "he"));
-  }, [records, catalogModels]);
+  // Filtered options inside the dedicated Model Picker Modal
+  const filteredModelPickerOptions = useMemo(() => {
+    const groups = tokenizeExpanded(modelPickerQuery);
+    return modelOptions.filter((opt) => {
+      if (modelPickerDevice && opt.device !== modelPickerDevice) return false;
+      if (groups.length === 0) return true;
+      return matchedAllGroups(groups, `${opt.name} ${opt.device}`);
+    });
+  }, [modelOptions, modelPickerQuery, modelPickerDevice]);
 
-  // Models that already have guides (for quick pills)
-  const guideModelNames = useMemo(
-    () => Array.from(new Set(records.map((g) => g.model))).sort((a, b) => a.localeCompare(b, "he")),
-    [records],
-  );
+  function clearFaultPhotoState() {
+    setFaultPhotoPreviews((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.url);
+      return [];
+    });
+    setFaultPhotos([]);
+    setFaultUploadProgress(0);
+  }
+
+  async function handleFaultPhotoFiles(event: ChangeEvent<HTMLInputElement>, fromCamera: boolean) {
+    const picked = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (picked.length === 0) return;
+
+    setFaultPhotoBusy(true);
+    setFaultError("");
+    const nextFiles: File[] = [];
+    const nextPreviews: { name: string; url: string }[] = [];
+
+    try {
+      for (const file of picked) {
+        const prepared = await prepareClientImage(file, fromCamera);
+        if (!prepared) {
+          setFaultError(`לא ניתן לעבד את התמונה "${file.name}". נסו תמונה אחרת (JPG/PNG/WebP/HEIC).`);
+          continue;
+        }
+        nextFiles.push(prepared.file);
+        nextPreviews.push({
+          name: prepared.file.name || file.name,
+          url: URL.createObjectURL(prepared.file),
+        });
+      }
+      if (nextFiles.length > 0) {
+        setFaultPhotos((prev) => [...prev, ...nextFiles].slice(0, 8));
+        setFaultPhotoPreviews((prev) => [...prev, ...nextPreviews].slice(0, 8));
+      }
+    } finally {
+      setFaultPhotoBusy(false);
+    }
+  }
+
+  function removeFaultPhotoAt(index: number) {
+    setFaultPhotoPreviews((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((_, i) => i !== index);
+    });
+    setFaultPhotos((prev) => prev.filter((_, i) => i !== index));
+  }
 
   function openFaultModalForModel(presetModel?: string) {
     const target = presetModel || selectedModelFilter || modelOptions[0]?.name || "";
@@ -195,6 +260,7 @@ export function FaultsModuleHub({
     setFaultTitle("");
     setFaultSymptoms("");
     setFaultSolution("");
+    clearFaultPhotoState();
     setFaultError("");
     setFaultModalOpen(true);
   }
@@ -235,49 +301,67 @@ export function FaultsModuleHub({
       setFaultError("יש לבחור דגם לשיוך התקלה.");
       return;
     }
-    if (!cleanTitle) {
-      setFaultError("יש להזין כותרת תקלה.");
+    if (!cleanTitle && faultPhotos.length === 0) {
+      setFaultError("יש להזין כותרת תקלה או להעלות תמונת טבלת קודי תקלה.");
       return;
     }
 
     setFaultSaving(true);
     setFaultError("");
+    setFaultUploadProgress(0);
 
-    const newFault: CommonFault = {
-      id: newRequestId(),
-      code: faultCode.trim(),
-      title: cleanTitle,
-      severity: faultSeverity,
-      symptoms: faultSymptoms.trim(),
-      solution: faultSolution.trim(),
-    };
+    const nextFaultEntry: CommonFault | null = cleanTitle
+      ? {
+          id: newRequestId(),
+          code: faultCode.trim(),
+          title: cleanTitle,
+          severity: faultSeverity,
+          symptoms: faultSymptoms.trim(),
+          solution: faultSolution.trim(),
+        }
+      : null;
 
     try {
       const existing = guidesByModel.get(cleanModel.toLocaleLowerCase("he"));
+      const nextCommonFaults = nextFaultEntry
+        ? [...(existing?.commonFaults ?? []), nextFaultEntry]
+        : (existing?.commonFaults ?? []);
+
       if (existing) {
-        await requestJson<FaultGuide>("/api/records/faults/" + existing.id, "PUT", {
+        const payload = {
           device: existing.device,
           model: existing.model,
           summary: existing.summary,
           unlockInstructions: existing.unlockInstructions,
-          commonFaults: [...existing.commonFaults, newFault],
+          commonFaults: nextCommonFaults,
           videoLinks: existing.videoLinks,
           notes: existing.notes,
           version: existing.updatedAt,
           keptPhotos: existing.photos.map((p) => p.id),
           keptAttachments: existing.attachments.map((a) => a.id),
-        });
+        };
+        if (faultPhotos.length > 0) {
+          await uploadRecord("/api/records/faults/" + existing.id, "PUT", payload, faultPhotos, setFaultUploadProgress);
+        } else {
+          await requestJson<FaultGuide>("/api/records/faults/" + existing.id, "PUT", payload);
+        }
       } else {
-        await requestJson<FaultGuide>("/api/records/faults", "POST", {
+        const payload = {
           device: faultDevice,
           model: cleanModel,
           summary: "",
           unlockInstructions: "",
-          commonFaults: [newFault],
+          commonFaults: nextCommonFaults,
           videoLinks: [],
           notes: "",
-        });
+        };
+        if (faultPhotos.length > 0) {
+          await uploadRecord("/api/records/faults", "POST", payload, faultPhotos, setFaultUploadProgress);
+        } else {
+          await requestJson<FaultGuide>("/api/records/faults", "POST", payload);
+        }
       }
+      clearFaultPhotoState();
       setFaultModalOpen(false);
       setActiveTab("faults");
       router.refresh();
@@ -455,18 +539,42 @@ export function FaultsModuleHub({
             />
           </div>
 
-          <select
-            aria-label="סינון לפי דגם"
-            value={selectedModelFilter}
-            onChange={(e) => setSelectedModelFilter(e.target.value)}
-          >
-            <option value="">סינון לפי דגם — כל הדגמים</option>
-            {allFilterableModelNames.map((modelName) => (
-              <option key={modelName} value={modelName}>
-                {modelName}
-              </option>
-            ))}
-          </select>
+          <div className="faults-model-picker-control">
+            <button
+              type="button"
+              className={"faults-model-picker-trigger" + (selectedModelFilter ? " is-selected" : "")}
+              onClick={() => {
+                setModelPickerQuery("");
+                setModelPickerDevice(selectedDeviceFilter ? (selectedDeviceFilter as Device) : "");
+                setModelPickerOpen(true);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={modelPickerOpen}
+            >
+              <Bike size={16} aria-hidden />
+              <span className="faults-model-picker-trigger-label">
+                {selectedModelFilter ? (
+                  <>
+                    דגם: <bdi dir="ltr">{selectedModelFilter}</bdi>
+                  </>
+                ) : (
+                  `בחירת דגם (${modelOptions.length})`
+                )}
+              </span>
+              <ChevronDown size={15} aria-hidden />
+            </button>
+            {selectedModelFilter && (
+              <button
+                type="button"
+                className="faults-model-picker-clear"
+                onClick={() => setSelectedModelFilter("")}
+                aria-label="ביטול סינון דגם"
+                title="הצג את כל הדגמים"
+              >
+                <X size={15} aria-hidden />
+              </button>
+            )}
+          </div>
 
           <select
             aria-label="סינון לפי סוג כלי"
@@ -507,40 +615,6 @@ export function FaultsModuleHub({
           )}
         </div>
 
-        {/* Quick Model Filter Pills */}
-        {guideModelNames.length > 0 && (
-          <div className="faults-model-pills-bar" role="group" aria-label="סינון מהיר לפי דגם">
-            <button
-              type="button"
-              className={"fault-model-pill" + (selectedModelFilter === "" ? " is-active" : "")}
-              onClick={() => setSelectedModelFilter("")}
-            >
-              כל הדגמים ({records.length})
-            </button>
-            {guideModelNames.map((modelName) => {
-              const guide = guidesByModel.get(modelName.toLocaleLowerCase("he"));
-              const hasUnlock = guide ? hasModelUnlock(guide) : false;
-              return (
-                <button
-                  key={modelName}
-                  type="button"
-                  className={
-                    "fault-model-pill"
-                    + (selectedModelFilter === modelName ? " is-active" : "")
-                    + (hasUnlock ? " has-unlock-dot" : "")
-                  }
-                  onClick={() =>
-                    setSelectedModelFilter((prev) => (prev === modelName ? "" : modelName))
-                  }
-                >
-                  <span>{modelName}</span>
-                  {hasUnlock && <Unlock size={12} aria-hidden />}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* TAB 1 CONTENT: Common Faults ("חוצץ תקלות נפוצות") */}
         {activeTab === "faults" && (
           <div className="faults-tab-content">
@@ -574,6 +648,11 @@ export function FaultsModuleHub({
                           <h3>
                             <Link href={"/faults/" + guide.id}>{guide.model}</Link>
                           </h3>
+                          {guide.photos.length > 0 && (
+                            <span className="status status-amber">
+                              <ImageIcon size={13} aria-hidden /> טבלת קודי תקלה ({guide.photos.length})
+                            </span>
+                          )}
                           {hasUnlock && (
                             <button
                               type="button"
@@ -618,25 +697,39 @@ export function FaultsModuleHub({
                       )}
 
                       {guide.photos.length > 0 && (
-                        <div className="fault-hub-photos-strip" aria-label={`תמונות אבחון עבור ${guide.model}`}>
-                          {guide.photos.map((photo) => {
-                            const url = `/api/images/faults/${guide.id}/${photo.id}`;
-                            return (
-                              <button
-                                key={photo.id}
-                                type="button"
-                                className="fault-hub-photo-thumb"
-                                onClick={() => setLightboxPhoto({ url, name: `${guide.model} — ${photo.name}` })}
-                                title={`הגדלת תמונה: ${photo.name}`}
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={url} alt={photo.name} loading="lazy" />
-                                <span className="fault-hub-photo-badge" aria-hidden>
-                                  <ImageIcon size={12} />
-                                </span>
-                              </button>
-                            );
-                          })}
+                        <div className="fault-hub-error-sheet-box" aria-label={`טבלת קודי תקלה מצולמת עבור ${guide.model}`}>
+                          <div className="fault-hub-error-sheet-head">
+                            <span className="fault-hub-error-sheet-title">
+                              <ImageIcon size={15} aria-hidden />
+                              טבלת קודי תקלה מצולמת — <bdi dir="ltr">{guide.model}</bdi>
+                            </span>
+                            <span className="fault-hub-error-sheet-hint">לחץ על התמונה להגדלה מלאה</span>
+                          </div>
+                          <div className="fault-hub-photos-grid">
+                            {guide.photos.map((photo) => {
+                              const url = `/api/images/faults/${guide.id}/${photo.id}`;
+                              return (
+                                <button
+                                  key={photo.id}
+                                  type="button"
+                                  className="fault-hub-photo-card"
+                                  onClick={() =>
+                                    setLightboxPhoto({
+                                      url,
+                                      name: `טבלת קודי תקלה — ${guide.model} (${photo.name})`,
+                                    })
+                                  }
+                                  title={`הגדלת טבלת קודי תקלה: ${photo.name}`}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={url} alt={`טבלת קודי תקלה ${guide.model}`} loading="lazy" />
+                                  <span className="fault-hub-photo-zoom-pill" aria-hidden>
+                                    <ZoomIn size={13} /> הגדלה
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
@@ -857,12 +950,15 @@ export function FaultsModuleHub({
         )}
       </section>
 
-      {/* MODAL 1: Add Common Fault & Assign to Model */}
+      {/* MODAL 1: Add Common Fault / Error-Code Photo & Assign to Model */}
       <Modal
         open={faultModalOpen}
-        onOpenChange={setFaultModalOpen}
-        title="הוספת תקלה נפוצה חדשה ושיוך לדגם"
-        description="בחרו את הדגם הרצוי והזינו את פרטי התקלה והפתרון. אם לדגם טרם קיים כרטיס מדריך, המערכת תיצור אותו אוטומטית."
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) clearFaultPhotoState();
+          setFaultModalOpen(nextOpen);
+        }}
+        title="הוספת תקלה נפוצה או טבלת קודי תקלה לדגם"
+        description="בחרו דגם והזינו תקלה טקסטואלית, העלו תמונת טבלת קודי תקלה מצולמת, או את שניהם יחד."
       >
         <form className="dialog-form" onSubmit={handleSaveFault} noValidate>
           <div className="fields-grid">
@@ -922,12 +1018,11 @@ export function FaultsModuleHub({
             </label>
 
             <label className="field field-wide">
-              <span>כותרת התקלה</span>
+              <span>כותרת התקלה (אופציונלי אם מצורפת תמונת טבלת קודים)</span>
               <input
                 value={faultTitle}
                 onChange={(e) => setFaultTitle(e.target.value)}
                 maxLength={160}
-                required
                 placeholder="למשל תקלת חיישן בלם / חוסר תקשורת צג־בקר"
               />
             </label>
@@ -953,6 +1048,70 @@ export function FaultsModuleHub({
                 placeholder="שלבי בדיקה, חיווט או חלקים להחלפה"
               />
             </label>
+
+            <div className="field field-wide">
+              <span>תמונת טבלת קודי תקלה (משויכת ישירות לחוצץ תקלות נפוצות)</span>
+              <div className="fault-modal-photo-actions">
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  onChange={(e) => void handleFaultPhotoFiles(e, true)}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept={ACCEPT_PHOTO_GALLERY}
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => void handleFaultPhotoFiles(e, false)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={faultPhotoBusy || faultSaving}
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Camera size={15} /> צילום טבלת קודים
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={faultPhotoBusy || faultSaving}
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  <Upload size={15} /> העלאה מהגלריה
+                </Button>
+                {faultPhotoBusy && <span className="muted text-xs">מעבד תמונה…</span>}
+              </div>
+
+              {faultPhotoPreviews.length > 0 && (
+                <div className="fault-modal-photo-previews">
+                  {faultPhotoPreviews.map((item, idx) => (
+                    <div key={`${item.name}-${idx}`} className="fault-modal-photo-preview-item">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={item.url} alt={item.name} />
+                      <button
+                        type="button"
+                        className="fault-modal-photo-remove"
+                        onClick={() => removeFaultPhotoAt(idx)}
+                        aria-label="הסרת תמונה"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {faultSaving && faultPhotos.length > 0 && faultUploadProgress > 0 && (
+                <p className="muted text-xs">מעלה תמונות… {faultUploadProgress}%</p>
+              )}
+            </div>
           </div>
 
           {faultError && (
@@ -1059,6 +1218,114 @@ export function FaultsModuleHub({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* DEDICATED SEARCHABLE MODEL PICKER MODAL */}
+      <Modal
+        open={modelPickerOpen}
+        onOpenChange={setModelPickerOpen}
+        title="בחירת דגם לסינון"
+        description="חפשו דגם בעברית או באנגלית, או סננו לפי סוג כלי."
+      >
+        <div className="faults-model-picker-modal-body">
+          <div className="search-field">
+            <Search size={17} aria-hidden />
+            <input
+              type="search"
+              value={modelPickerQuery}
+              onChange={(e) => setModelPickerQuery(e.target.value)}
+              placeholder="חיפוש דגם… (למשל MAX 6, S2, מקס 2, קורטז)"
+              autoFocus
+            />
+          </div>
+
+          <div className="faults-model-picker-tabs" role="group" aria-label="סינון סוג כלי">
+            <button
+              type="button"
+              className={"fault-model-pill" + (modelPickerDevice === "" ? " is-active" : "")}
+              onClick={() => setModelPickerDevice("")}
+            >
+              הכל ({modelOptions.length})
+            </button>
+            {devices.map((dev) => (
+              <button
+                key={dev}
+                type="button"
+                className={"fault-model-pill" + (modelPickerDevice === dev ? " is-active" : "")}
+                onClick={() => setModelPickerDevice(dev)}
+              >
+                {dev}
+              </button>
+            ))}
+          </div>
+
+          <div className="faults-model-picker-list" role="listbox" aria-label="רשימת דגמים">
+            {!modelPickerQuery.trim() && (
+              <button
+                type="button"
+                className={"faults-model-picker-row" + (selectedModelFilter === "" ? " is-active" : "")}
+                onClick={() => {
+                  setSelectedModelFilter("");
+                  setModelPickerOpen(false);
+                }}
+              >
+                <div className="faults-model-picker-row-main">
+                  <strong>כל הדגמים</strong>
+                  <span className="muted">הצג את כל {records.length} הדגמים במאגר</span>
+                </div>
+                {selectedModelFilter === "" && <Check size={16} aria-hidden />}
+              </button>
+            )}
+
+            {filteredModelPickerOptions.length === 0 ? (
+              <p className="muted" style={{ textAlign: "center", padding: "18px 8px" }}>
+                לא נמצאו דגמים התואמים לחיפוש.
+              </p>
+            ) : (
+              filteredModelPickerOptions.map((opt) => {
+                const guide = opt.existingGuide;
+                const isSelected = selectedModelFilter.toLocaleLowerCase("he") === opt.name.toLocaleLowerCase("he");
+                const hasUnlock = guide ? hasModelUnlock(guide) : false;
+                const photoCount = guide?.photos.length ?? 0;
+                const faultCount = guide?.commonFaults.length ?? 0;
+                return (
+                  <button
+                    key={opt.name}
+                    type="button"
+                    className={"faults-model-picker-row" + (isSelected ? " is-active" : "")}
+                    onClick={() => {
+                      setSelectedModelFilter(opt.name);
+                      setModelPickerOpen(false);
+                    }}
+                  >
+                    <div className="faults-model-picker-row-main">
+                      <strong>
+                        <bdi dir="ltr">{opt.name}</bdi>
+                      </strong>
+                      <span className="muted">{opt.device}</span>
+                    </div>
+                    <div className="faults-model-picker-row-badges">
+                      {photoCount > 0 && (
+                        <span className="status status-amber">
+                          <ImageIcon size={11} aria-hidden /> {photoCount}
+                        </span>
+                      )}
+                      {faultCount > 0 && (
+                        <span className="status status-neutral">{faultCount} תקלות</span>
+                      )}
+                      {hasUnlock && (
+                        <span className="status status-green">
+                          <Unlock size={11} aria-hidden /> פתיחה
+                        </span>
+                      )}
+                      {isSelected && <Check size={16} aria-hidden />}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
       </Modal>
 
       {lightboxPhoto && (
