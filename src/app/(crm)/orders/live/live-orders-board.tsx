@@ -348,7 +348,7 @@ export function LiveOrdersBoard({
       )}
 
       {/* Live KPI Summary */}
-      <section className="kpi-summary-grid" aria-label="מדדי הזמנות בלייב">
+      <section className="kpi-summary-strip" aria-label="מדדי הזמנות בלייב">
         <div className="kpi-summary-card card">
           <span className="kpi-summary-icon tone-blue" aria-hidden>
             <Bell size={19} />
@@ -388,8 +388,8 @@ export function LiveOrdersBoard({
       </section>
 
       {/* Search & Quick Filters */}
-      <section className="card p-3 flex flex-wrap items-center gap-3">
-        <div className="search-field flex-1 min-w-[220px]">
+      <section className="card p-3 flex flex-wrap items-center gap-2.5">
+        <div className="search-field w-full min-w-0 sm:w-auto sm:flex-1">
           <Search size={17} aria-hidden />
           <input
             type="search"

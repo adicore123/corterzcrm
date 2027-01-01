@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { UnlockPickerModal } from "@/components/assistant/unlock-picker-modal";
 import type { FollowUpsOutput } from "@/lib/assistant/local-engine";
 import type {
   AssistantPhoto,
@@ -35,6 +36,7 @@ import type {
   InventorySearchOutput,
   ModelComparisonOutput,
   QuickModelOption,
+  UnlockGuideOption,
 } from "@/lib/assistant/tools";
 
 const QUICK_PROMPTS = [
@@ -456,10 +458,12 @@ export function AssistantPortalClient({
   token,
   initialUnlocked,
   quickModels = [],
+  unlockGuides = [],
 }: {
   token: string;
   initialUnlocked: boolean;
   quickModels?: QuickModelOption[];
+  unlockGuides?: UnlockGuideOption[];
 }) {
   const router = useRouter();
   const [unlocked, setUnlocked] = useState(initialUnlocked);
@@ -469,6 +473,7 @@ export function AssistantPortalClient({
   const [input, setInput] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
+  const [unlockPickerOpen, setUnlockPickerOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const transport = useMemo(
@@ -623,18 +628,18 @@ export function AssistantPortalClient({
   }
 
   return (
-    <div dir="rtl" className="flex h-[100dvh] flex-col bg-[#EFEAE2] text-[#111B21]">
+    <div dir="rtl" className="flex h-[100dvh] w-full max-w-[100vw] flex-col overflow-x-hidden bg-[#EFEAE2] text-[#111B21]">
       {/* Authentic WhatsApp Deep Teal Header */}
-      <header className="shrink-0 shadow-sm">
-        <div className="flex items-center justify-between gap-2 bg-[#008069] px-3 py-2.5 text-white sm:px-4">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] shadow-xs ring-2 ring-white/25">
+      <header className="w-full min-w-0 shrink-0 shadow-sm">
+        <div className="flex min-w-0 items-center justify-between gap-2 bg-[#008069] px-3 py-2.5 text-white sm:px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] shadow-xs ring-2 ring-white/25">
               <Bot size={21} aria-hidden />
               <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full bg-[#25D366] ring-2 ring-[#008069]" />
             </div>
-            <div>
-              <h1 className="text-[15px] font-bold leading-tight text-white">סוכן Cortez AI</h1>
-              <p className="text-[12px] leading-tight text-white/85">
+            <div className="min-w-0">
+              <h1 className="truncate text-[15px] font-bold leading-tight text-white m-0">סוכן Cortez AI</h1>
+              <p className="truncate text-[12px] leading-tight text-white/85 m-0">
                 {isBusy ? "מקליד…" : "מחובר · תקלות, מלאי ודגמים"}
               </p>
             </div>
@@ -666,20 +671,32 @@ export function AssistantPortalClient({
           </div>
         </div>
 
-        {/* Quick Model Picker Strip */}
-        {quickModels.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
-            <span className="shrink-0 text-[11px] font-semibold text-[#54656F]">דגמים:</span>
-            {quickModels.slice(0, 16).map((model) => (
+        {/* Quick Unlock Picker + Model Strip */}
+        {(unlockGuides.length > 0 || quickModels.length > 0) && (
+          <div className="flex w-full min-w-0 items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
+            {unlockGuides.length > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setUnlockPickerOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#00A884] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50"
+              >
+                <Unlock size={13} aria-hidden />
+                <span>פתיחת הגבלה ({unlockGuides.length})</span>
+              </button>
+            )}
+            {quickModels.slice(0, 14).map((model) => (
               <button
                 key={model.name}
                 type="button"
                 disabled={isBusy}
                 onClick={() =>
                   submitQuestion(
-                    model.hasFaultGuide
-                      ? `מדריך תקלות ופתיחת הגבלה של ${model.name}`
-                      : `מפרט ומחיר של ${model.name}`,
+                    model.hasUnlock
+                      ? `איך פותחים הגבלה ב-${model.name}?`
+                      : model.hasFaultGuide
+                        ? `מדריך תקלות ופתיחת הגבלה של ${model.name}`
+                        : `מפרט ומחיר של ${model.name}`,
                   )
                 }
                 className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] transition hover:bg-[#D9FDD3] hover:text-[#008069] disabled:opacity-50"
@@ -750,7 +767,7 @@ export function AssistantPortalClient({
                 className={`flex ${isUser ? "justify-start" : "justify-end"}`}
               >
                 <div
-                  className={`relative shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
+                  className={`relative min-w-0 break-words [overflow-wrap:anywhere] shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
                     isUser
                       ? "max-w-[85%] rounded-2xl rounded-tr-xs bg-[#D9FDD3] px-3.5 py-2 text-[14px] text-[#111B21] sm:max-w-[75%]"
                       : "w-full max-w-[94%] rounded-2xl rounded-tl-xs bg-white px-3.5 py-2.5 text-[14px] text-[#111B21] sm:max-w-[88%]"
@@ -922,21 +939,21 @@ export function AssistantPortalClient({
       </main>
 
       {/* Authentic WhatsApp Bottom Input Bar */}
-      <footer className="shrink-0 bg-[#F0F2F5] px-2.5 py-2 sm:px-4">
+      <footer className="w-full min-w-0 shrink-0 bg-[#F0F2F5] px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             submitQuestion(input);
           }}
-          className="mx-auto flex w-full max-w-3xl items-center gap-2"
+          className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-2"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="הקלד הודעה… (למשל: איך פותחים הגבלה במקס 6?)"
+            placeholder="הקלד הודעה…"
             maxLength={500}
-            className="h-11 flex-1 rounded-full bg-white px-4 text-sm text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35"
+            className="h-11 min-w-0 flex-1 rounded-full bg-white px-4 text-[16px] text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35 sm:text-sm"
           />
           <button
             type="submit"
@@ -952,6 +969,14 @@ export function AssistantPortalClient({
           </button>
         </form>
       </footer>
+
+      {/* Unlock Guides Picker Modal */}
+      <UnlockPickerModal
+        open={unlockPickerOpen}
+        onClose={() => setUnlockPickerOpen(false)}
+        guides={unlockGuides}
+        onSelectModel={(modelName) => submitQuestion(`איך פותחים הגבלה ב-${modelName}?`)}
+      />
 
       {/* Photo Lightbox */}
       {lightbox && (

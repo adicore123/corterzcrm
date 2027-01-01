@@ -529,6 +529,26 @@ export async function runLocalAssistant(messages: UIMessage[]): Promise<LocalAss
     };
   }
 
+  // Fast-path for exact model selection from the Unlock Picker modal ("איך פותחים הגבלה ב-<model>?")
+  const exactUnlockMatch = latestText.match(/^איך\s+פותחים\s+הגבלה\s+ב-(.+?)\??$/);
+  if (exactUnlockMatch?.[1]) {
+    const exactModel = exactUnlockMatch[1].trim();
+    const res = await runSearchFaultGuides({ modelName: exactModel });
+    if (res.totalMatches > 0) {
+      return {
+        text: summarizeFaults(res, true),
+        toolCalls: [
+          { toolName: "searchFaultGuides", input: { modelName: exactModel }, output: res },
+          {
+            toolName: "suggestFollowUps",
+            input: {},
+            output: { prompts: buildFollowUps([{ toolName: "searchFaultGuides", input: { modelName: exactModel }, output: res }]) },
+          },
+        ],
+      };
+    }
+  }
+
   // 1. Head-to-head model comparison
   const comparisonPair = extractComparisonPair(latestText);
   if (comparisonPair) {

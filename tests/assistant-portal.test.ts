@@ -368,6 +368,21 @@ test("assistant portal auth, PIN 5252, token/PIN rotation invalidation, safe too
       { id: "m23", role: "user", parts: [{ type: "text", text: "פתיחה של אולימפוס" }] },
     ]);
     assert.ok(olympusReply.text.includes("בלם ימין"));
+
+    // 12. Unlock Picker options & exact-match precision on similar models
+    const { getUnlockGuideOptions } = await import("../src/lib/assistant/tools");
+    const unlockOptions = await getUnlockGuideOptions();
+    assert.ok(unlockOptions.length >= 21);
+
+    const sisiFeb25 = await runLocalAssistant([
+      { id: "m24", role: "user", parts: [{ type: "text", text: "איך פותחים הגבלה ב-אופניים סיסי פברואר 2025?" }] },
+    ]);
+    assert.equal(sisiFeb25.toolCalls[0]?.toolName, "searchFaultGuides");
+    if (sisiFeb25.toolCalls[0]?.toolName === "searchFaultGuides") {
+      assert.equal(sisiFeb25.toolCalls[0].output.totalMatches, 1);
+      assert.equal(sisiFeb25.toolCalls[0].output.guides[0]?.model, "אופניים סיסי פברואר 2025");
+    }
+    assert.ok(sisiFeb25.text.includes("7799"));
   } finally {
     if (prevDir === undefined) delete process.env.CORTEZ_STORAGE_DIR;
     else process.env.CORTEZ_STORAGE_DIR = prevDir;

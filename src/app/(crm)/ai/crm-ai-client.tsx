@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { UnlockPickerModal } from "@/components/assistant/unlock-picker-modal";
 import type {
   CrmAiActionProposal,
   CrmAiActionResult,
@@ -43,6 +44,7 @@ import type {
   InventorySearchOutput,
   ModelComparisonOutput,
   QuickModelOption,
+  UnlockGuideOption,
 } from "@/lib/assistant/tools";
 import { requestJson } from "@/lib/client-api";
 import { roleLabel } from "@/lib/presentation";
@@ -177,13 +179,16 @@ export function CrmAiClient({
   userName,
   userRole,
   quickModels,
+  unlockGuides = [],
 }: {
   userName: string;
   userRole: Role;
   quickModels: QuickModelOption[];
+  unlockGuides?: UnlockGuideOption[];
 }) {
   const isStaff = userRole === "admin" || userRole === "employee";
   const [input, setInput] = useState("");
+  const [unlockPickerOpen, setUnlockPickerOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const quickPrompts = isStaff
@@ -229,25 +234,25 @@ export function CrmAiClient({
   return (
     <div
       dir="rtl"
-      className="flex h-[calc(100dvh-120px)] min-h-[540px] flex-col overflow-hidden rounded-3xl border border-[#D1D7DB] bg-[#EFEAE2] text-[#111B21] shadow-sm"
+      className="flex h-[calc(100dvh-168px)] min-h-[420px] w-full max-w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#D1D7DB] bg-[#EFEAE2] text-[#111B21] shadow-sm sm:rounded-3xl md:h-[calc(100dvh-120px)]"
     >
       {/* WhatsApp Deep Teal Header */}
-      <header className="shrink-0 shadow-xs">
-        <div className="flex items-center justify-between gap-2 bg-[#008069] px-4 py-3 text-white">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] ring-2 ring-white/25">
-              <Bot size={21} aria-hidden />
+      <header className="w-full min-w-0 shrink-0 shadow-xs">
+        <div className="flex min-w-0 items-center justify-between gap-2 bg-[#008069] px-3 py-2.5 text-white sm:px-4 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#075E54] ring-2 ring-white/25 sm:h-10 sm:w-10">
+              <Bot size={20} aria-hidden />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[15px] font-bold leading-tight text-white m-0">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="truncate text-[14px] font-bold leading-tight text-white m-0 sm:text-[15px]">
                   סוכן AI מבצע פעולות
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white">
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white">
                   <ShieldCheck size={11} aria-hidden /> {userName} · {roleLabel[userRole]}
                 </span>
               </div>
-              <p className="text-[12px] text-white/85 m-0">
+              <p className="truncate text-[11px] text-white/85 m-0 sm:text-[12px]">
                 {isBusy
                   ? "מקליד…"
                   : isStaff
@@ -271,9 +276,19 @@ export function CrmAiClient({
           </button>
         </div>
 
-        {quickModels.length > 0 && (
+        {(unlockGuides.length > 0 || quickModels.length > 0) && (
           <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
-            <span className="shrink-0 text-[11px] font-semibold text-[#54656F]">פתיחות ודגמים:</span>
+            {unlockGuides.length > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setUnlockPickerOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#00A884] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50"
+              >
+                <Unlock size={13} aria-hidden />
+                <span>פתיחת הגבלה ({unlockGuides.length})</span>
+              </button>
+            )}
             {quickModels.slice(0, 14).map((model) => (
               <button
                 key={model.name}
@@ -336,7 +351,7 @@ export function CrmAiClient({
                 className={`flex ${isUser ? "justify-start" : "justify-end"}`}
               >
                 <div
-                  className={`relative shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
+                  className={`relative min-w-0 break-words [overflow-wrap:anywhere] shadow-[0_1px_1px_rgba(11,20,26,0.13)] ${
                     isUser
                       ? "max-w-[85%] rounded-2xl rounded-tr-xs bg-[#D9FDD3] px-3.5 py-2 text-[14px] text-[#111B21] sm:max-w-[75%]"
                       : "w-full max-w-[94%] rounded-2xl rounded-tl-xs bg-white px-3.5 py-2.5 text-[14px] text-[#111B21] sm:max-w-[88%]"
@@ -629,11 +644,11 @@ export function CrmAiClient({
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               isStaff
-                ? "בקש פעולה או מידע… (למשל: תמונת מצב / תזמין MAX 6 ב-6800 / תעדכן מלאי…)"
-                : "בקש פעולה או מידע… (למשל: תזמין MAX 6 ב-6800 / איך פותחים נוקס?)"
+                ? "בקש פעולה או מידע…"
+                : "בקש פעולה או מידע…"
             }
             maxLength={500}
-            className="h-11 flex-1 rounded-full bg-white px-4 text-sm text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35"
+            className="h-11 min-w-0 flex-1 rounded-full bg-white px-4 text-[16px] text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]/35 sm:text-sm"
           />
           <button
             type="submit"
@@ -645,6 +660,12 @@ export function CrmAiClient({
           </button>
         </form>
       </footer>
+      <UnlockPickerModal
+        open={unlockPickerOpen}
+        onClose={() => setUnlockPickerOpen(false)}
+        guides={unlockGuides}
+        onSelectModel={(modelName) => submitQuestion(`איך פותחים הגבלה ב-${modelName}?`)}
+      />
     </div>
   );
 }

@@ -101,6 +101,15 @@ export type QuickModelOption = {
   hasUnlock: boolean;
 };
 
+export type UnlockGuideOption = {
+  id: string;
+  model: string;
+  device: string;
+  summary: string;
+  hasPhotos: boolean;
+  hasVideos: boolean;
+};
+
 export const ASSISTANT_SYSTEM_PROMPT = `אתה עוזר ה-AI הטכני והמכירתי הבכיר של Cortez (קורטז) לסוכנים ולטכנאים בשטח.
 
 כללי עבודה מחייבים:
@@ -187,6 +196,38 @@ export async function runSearchFaultGuides(input: {
   const queryGroups = tokenizeExpanded(input.query);
   const modelGroups = tokenizeExpanded(input.modelName);
   const codeNeedle = normalizeText(input.errorCode ?? "");
+  const exactNeedle = normalizeText(input.modelName || input.query || "");
+
+  // Exact model name fast-path (e.g. when picked from the Unlock Picker modal so similar models like "סיסי 2024" vs "סיסי 2025" never collide)
+  if (exactNeedle && !codeNeedle) {
+    const exactHit = guides.find((g) => normalizeText(g.model) === exactNeedle);
+    if (exactHit) {
+      return {
+        totalMatches: 1,
+        guides: [
+          {
+            id: exactHit.id,
+            model: exactHit.model,
+            device: exactHit.device,
+            summary: exactHit.summary,
+            unlockInstructions: exactHit.unlockInstructions,
+            notes: exactHit.notes,
+            commonFaults: exactHit.commonFaults.slice(0, 20),
+            videoLinks: exactHit.videoLinks,
+            attachments: (exactHit.attachments ?? []).map((att) => ({
+              id: att.id,
+              name: att.name,
+              kind: att.kind,
+              type: att.type,
+              bytes: att.bytes,
+              url: `/api/assistant/media/fault-attachment/${exactHit.id}/${att.id}`,
+            })),
+            photos: buildFaultPhotos(exactHit, modelsById, modelsByName),
+          },
+        ],
+      };
+    }
+  }
 
   const scored = guides
     .map((guide) => {
@@ -459,6 +500,23 @@ export async function getQuickModelSuggestions(): Promise<QuickModelOption[]> {
     if (a.hasFaultGuide !== b.hasFaultGuide) return a.hasFaultGuide ? -1 : 1;
     return a.name.localeCompare(b.name, "he");
   });
+}
+
+export async function getUnlockGuideOptions(): Promise<UnlockGuideOption[]> {
+  const faults = await readCollection("faults");
+  return faults
+    .filter((g) => Boolean(g.unlockInstructions.trim()))
+    .map((g) => ({
+      id: g.id,
+      model: g.model,
+      device: g.device,
+      summary: g.summary,
+      hasPhotos: g.photos.length > 0,
+      hasVideos:
+        g.videoLinks.length > 0 ||
+        (g.attachments ?? []).some((att) => att.kind === "video"),
+    }))
+    .sort((a, b) => a.model.localeCompare(b.model, "he"));
 }
 
 export const assistantTools = {
