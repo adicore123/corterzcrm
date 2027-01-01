@@ -106,9 +106,15 @@ export type UnlockGuideOption = {
   model: string;
   device: string;
   summary: string;
+  hasUnlock: boolean;
+  hasFaultInfo: boolean;
+  faultCount: number;
+  photoCount: number;
   hasPhotos: boolean;
   hasVideos: boolean;
 };
+
+export type AiModelGuideOption = UnlockGuideOption;
 
 export const ASSISTANT_SYSTEM_PROMPT = `אתה עוזר ה-AI הטכני והמכירתי הבכיר של Cortez (קורטז) לסוכנים ולטכנאים בשטח.
 
@@ -502,21 +508,42 @@ export async function getQuickModelSuggestions(): Promise<QuickModelOption[]> {
   });
 }
 
-export async function getUnlockGuideOptions(): Promise<UnlockGuideOption[]> {
+function toModelGuideOption(g: FaultGuide): AiModelGuideOption {
+  const hasVideos =
+    g.videoLinks.length > 0 ||
+    (g.attachments ?? []).some((att) => att.kind === "video");
+  const hasUnlock = Boolean(g.unlockInstructions.trim()) || hasVideos;
+  const hasFaultInfo = Boolean(
+    g.commonFaults.length > 0 ||
+      g.photos.length > 0 ||
+      g.notes.trim() ||
+      (g.attachments ?? []).some((att) => att.kind === "file"),
+  );
+  return {
+    id: g.id,
+    model: g.model,
+    device: g.device,
+    summary: g.summary,
+    hasUnlock,
+    hasFaultInfo,
+    faultCount: g.commonFaults.length,
+    photoCount: g.photos.length,
+    hasPhotos: g.photos.length > 0,
+    hasVideos,
+  };
+}
+
+export async function getAiModelGuideOptions(): Promise<AiModelGuideOption[]> {
   const faults = await readCollection("faults");
   return faults
-    .filter((g) => Boolean(g.unlockInstructions.trim()))
-    .map((g) => ({
-      id: g.id,
-      model: g.model,
-      device: g.device,
-      summary: g.summary,
-      hasPhotos: g.photos.length > 0,
-      hasVideos:
-        g.videoLinks.length > 0 ||
-        (g.attachments ?? []).some((att) => att.kind === "video"),
-    }))
+    .map(toModelGuideOption)
+    .filter((g) => g.hasUnlock || g.hasFaultInfo)
     .sort((a, b) => a.model.localeCompare(b.model, "he"));
+}
+
+export async function getUnlockGuideOptions(): Promise<UnlockGuideOption[]> {
+  const all = await getAiModelGuideOptions();
+  return all.filter((g) => g.hasUnlock);
 }
 
 export const assistantTools = {

@@ -25,6 +25,7 @@ import {
   Wrench,
   X,
   XCircle,
+  ZoomIn,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -178,17 +179,17 @@ function ActionProposalCard({ proposal }: { proposal: CrmAiActionProposal }) {
 export function CrmAiClient({
   userName,
   userRole,
-  quickModels,
   unlockGuides = [],
 }: {
   userName: string;
   userRole: Role;
-  quickModels: QuickModelOption[];
+  quickModels?: QuickModelOption[];
   unlockGuides?: UnlockGuideOption[];
 }) {
   const isStaff = userRole === "admin" || userRole === "employee";
   const [input, setInput] = useState("");
   const [unlockPickerOpen, setUnlockPickerOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const quickPrompts = isStaff
@@ -276,37 +277,17 @@ export function CrmAiClient({
           </button>
         </div>
 
-        {(unlockGuides.length > 0 || quickModels.length > 0) && (
-          <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
-            {unlockGuides.length > 0 && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setUnlockPickerOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#00A884] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50"
-              >
-                <Unlock size={13} aria-hidden />
-                <span>פתיחת הגבלה ({unlockGuides.length})</span>
-              </button>
-            )}
-            {quickModels.slice(0, 14).map((model) => (
-              <button
-                key={model.name}
-                type="button"
-                disabled={isBusy}
-                onClick={() =>
-                  submitQuestion(
-                    model.hasUnlock
-                      ? `איך פותחים הגבלה ב-${model.name}?`
-                      : `מפרט ומחיר של ${model.name}`,
-                  )
-                }
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] hover:bg-[#D9FDD3] hover:text-[#008069] disabled:opacity-50"
-              >
-                {model.hasUnlock && <Unlock size={11} className="text-[#00A884]" aria-hidden />}
-                <bdi dir="ltr">{model.name}</bdi>
-              </button>
-            ))}
+        {unlockGuides.length > 0 && (
+          <div className="flex items-center justify-between gap-2 border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => setUnlockPickerOpen(true)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50 sm:w-auto sm:text-[13px]"
+            >
+              <Bike size={15} aria-hidden />
+              <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
+            </button>
           </div>
         )}
       </header>
@@ -503,13 +484,79 @@ export function CrmAiClient({
                         <div key={key} className="mt-2 grid gap-2">
                           {out.guides.map((g) => (
                             <div key={g.id} className="rounded-xl border border-[#E9EDEF] bg-[#F7F8FA] p-3 text-xs">
-                              <div className="flex items-center gap-1.5 font-bold text-[#111B21]">
-                                <Wrench size={14} className="text-[#008069]" aria-hidden />
-                                <bdi dir="ltr">{g.model}</bdi>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-bold text-[#111B21]">
+                                  <Wrench size={14} className="text-[#008069]" aria-hidden />
+                                  <bdi dir="ltr">{g.model}</bdi>
+                                </div>
+                                <Link
+                                  href={`/faults/${g.id}`}
+                                  className="text-[11px] font-semibold text-[#008069] hover:underline"
+                                >
+                                  לכרטיס הדגם ←
+                                </Link>
                               </div>
+
+                              {g.photos.length > 0 && (
+                                <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 p-2">
+                                  <p className="mb-1.5 text-[11px] font-bold text-amber-900 m-0">
+                                    📷 טבלת קודי תקלה ותמונות הדגם (לחץ להגדלה)
+                                  </p>
+                                  <div className="flex gap-2 overflow-x-auto pb-1">
+                                    {g.photos.slice(0, 6).map((photo) => {
+                                      const crmUrl = photo.url.replace("/api/assistant/media/", "/api/images/");
+                                      return (
+                                        <button
+                                          key={photo.id}
+                                          type="button"
+                                          onClick={() => setLightbox({ url: crmUrl, name: `${g.model} — ${photo.name}` })}
+                                          className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-lg border border-black/10 bg-white"
+                                        >
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={crmUrl}
+                                            alt={photo.name}
+                                            loading="lazy"
+                                            className="h-full w-full object-cover"
+                                          />
+                                          <span className="absolute bottom-1 left-1 rounded-full bg-black/60 p-1 text-white">
+                                            <ZoomIn size={11} aria-hidden />
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
                               {g.unlockInstructions && (
                                 <div className="mt-2 rounded-lg bg-[#E7FCE3]/70 p-2 whitespace-pre-wrap leading-relaxed">
+                                  <p className="mb-1 flex items-center gap-1 font-bold text-[#008069] m-0">
+                                    <Unlock size={12} aria-hidden /> הוראות פתיחת הגבלה
+                                  </p>
                                   {g.unlockInstructions}
+                                </div>
+                              )}
+
+                              {g.commonFaults.length > 0 && (
+                                <div className="mt-2 grid gap-1.5">
+                                  {g.commonFaults.slice(0, 6).map((fault) => (
+                                    <div key={fault.id} className="rounded-lg border border-[#E9EDEF] bg-white p-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {fault.code && (
+                                          <span className="rounded bg-[#008069] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                            <bdi dir="ltr">{fault.code}</bdi>
+                                          </span>
+                                        )}
+                                        <span className="font-semibold text-[#111B21]">{fault.title}</span>
+                                      </div>
+                                      {fault.solution && (
+                                        <p className="mt-1 text-[#111B21] m-0">
+                                          <strong className="text-[#008069]">פתרון:</strong> {fault.solution}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ))}
                                 </div>
                               )}
                             </div>
@@ -664,8 +711,41 @@ export function CrmAiClient({
         open={unlockPickerOpen}
         onClose={() => setUnlockPickerOpen(false)}
         guides={unlockGuides}
-        onSelectModel={(modelName) => submitQuestion(`איך פותחים הגבלה ב-${modelName}?`)}
+        onSelectPrompt={(prompt) => submitQuestion(prompt)}
       />
+
+      {lightbox && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.name}
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90dvh] max-w-4xl flex-col items-center gap-3"
+          >
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              className="absolute -top-3 left-0 rounded-full bg-white p-2 text-slate-900 shadow-lg"
+              aria-label="סגירת תמונה"
+            >
+              <X size={18} />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightbox.url}
+              alt={lightbox.name}
+              className="max-h-[80dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            />
+            <p className="rounded-full bg-black/75 px-4 py-1.5 text-xs font-medium text-white">
+              {lightbox.name}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

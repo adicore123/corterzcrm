@@ -464,7 +464,6 @@ function ComparisonCard({
 export function AssistantPortalClient({
   token,
   initialUnlocked,
-  quickModels = [],
   unlockGuides = [],
 }: {
   token: string;
@@ -678,44 +677,18 @@ export function AssistantPortalClient({
           </div>
         </div>
 
-        {/* Quick Unlock Picker + Model Strip */}
-        {(unlockGuides.length > 0 || quickModels.length > 0) && (
-          <div className="flex w-full min-w-0 items-center gap-1.5 overflow-x-auto border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
-            {unlockGuides.length > 0 && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setUnlockPickerOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#00A884] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50"
-              >
-                <Unlock size={13} aria-hidden />
-                <span>פתיחת הגבלה ({unlockGuides.length})</span>
-              </button>
-            )}
-            {quickModels.slice(0, 14).map((model) => (
-              <button
-                key={model.name}
-                type="button"
-                disabled={isBusy}
-                onClick={() =>
-                  submitQuestion(
-                    model.hasUnlock
-                      ? `איך פותחים הגבלה ב-${model.name}?`
-                      : model.hasFaultGuide
-                        ? `מדריך תקלות ופתיחת הגבלה של ${model.name}`
-                        : `מפרט ומחיר של ${model.name}`,
-                  )
-                }
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#111B21] shadow-[0_1px_1px_rgba(11,20,26,0.08)] transition hover:bg-[#D9FDD3] hover:text-[#008069] disabled:opacity-50"
-              >
-                {model.hasUnlock ? (
-                  <Unlock size={11} className="text-[#00A884]" aria-hidden />
-                ) : model.hasFaultGuide ? (
-                  <Wrench size={11} className="text-amber-600" aria-hidden />
-                ) : null}
-                <bdi dir="ltr">{model.name}</bdi>
-              </button>
-            ))}
+        {/* Single Dedicated Models Button (Unlock + Common Faults & Codes) */}
+        {unlockGuides.length > 0 && (
+          <div className="flex w-full min-w-0 items-center justify-between gap-2 border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => setUnlockPickerOpen(true)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50 sm:w-auto sm:text-[13px]"
+            >
+              <Bike size={15} aria-hidden />
+              <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
+            </button>
           </div>
         )}
       </header>
@@ -977,12 +950,12 @@ export function AssistantPortalClient({
         </form>
       </footer>
 
-      {/* Unlock Guides Picker Modal */}
+      {/* Dedicated Models Picker Modal (Unlock + Common Faults & Codes) */}
       <UnlockPickerModal
         open={unlockPickerOpen}
         onClose={() => setUnlockPickerOpen(false)}
         guides={unlockGuides}
-        onSelectModel={(modelName) => submitQuestion(`איך פותחים הגבלה ב-${modelName}?`)}
+        onSelectPrompt={(prompt) => submitQuestion(prompt)}
       />
 
       {/* Photo Lightbox */}
