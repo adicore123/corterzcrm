@@ -15,6 +15,7 @@ import {
   Lock,
   LogOut,
   Package,
+  Paperclip,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ContributeModal } from "@/components/assistant/contribute-modal";
 import { UnlockPickerModal } from "@/components/assistant/unlock-picker-modal";
 import type { FollowUpsOutput } from "@/lib/assistant/local-engine";
 import type {
@@ -471,6 +473,8 @@ export function AssistantPortalClient({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const [unlockPickerOpen, setUnlockPickerOpen] = useState(false);
+  const [contributeOpen, setContributeOpen] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const transport = useMemo(
@@ -697,6 +701,23 @@ export function AssistantPortalClient({
             </span>
           </div>
 
+          {uploadNotice && (
+            <div className="flex justify-center">
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-[#E7FCE3] px-4 py-2 text-xs font-bold text-[#008069] shadow-xs">
+                <Check size={15} className="shrink-0" aria-hidden />
+                <span>{uploadNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadNotice(null)}
+                  className="mr-1 rounded-full p-0.5 hover:bg-black/5"
+                  aria-label="סגירת הודעה"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {messages.length === 0 && unlockGuides.length > 0 && (
             <div className="flex flex-col items-center justify-center py-8 px-2">
               <button
@@ -906,6 +927,16 @@ export function AssistantPortalClient({
           }}
           className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-2"
         >
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => setContributeOpen(true)}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#54656F] shadow-[0_1px_1px_rgba(11,20,26,0.1)] transition hover:bg-[#E7FCE3] hover:text-[#008069] disabled:opacity-45"
+            aria-label="העלאת תמונת קודים או קובץ למאגר"
+            title="הוסף תמונת קודים / קובץ / פתיחת הגבלה"
+          >
+            <Paperclip size={19} />
+          </button>
           <input
             type="text"
             value={input}
@@ -935,6 +966,24 @@ export function AssistantPortalClient({
         onClose={() => setUnlockPickerOpen(false)}
         guides={unlockGuides}
         onSelectPrompt={(prompt) => submitQuestion(prompt)}
+      />
+
+      {/* Guided Upload Modal for Adding Error-Code Photos / Files / Unlocks */}
+      <ContributeModal
+        open={contributeOpen}
+        onClose={() => setContributeOpen(false)}
+        endpoint="/api/assistant/contribute"
+        guides={unlockGuides}
+        onSuccess={(res) => {
+          const kindLabel = res.category === "faults" ? "תקלות וקודים" : "פתיחת הגבלה";
+          setUploadNotice(`נשמר בהצלחה במאגר (${kindLabel}) עבור ${res.model} (${res.device})!`);
+          router.refresh();
+          submitQuestion(
+            res.category === "unlocks"
+              ? `איך פותחים הגבלה ב-${res.model}?`
+              : `מה התקלות הנפוצות וקודי השגיאה של ${res.model}?`,
+          );
+        }}
       />
 
       {/* Photo Lightbox */}

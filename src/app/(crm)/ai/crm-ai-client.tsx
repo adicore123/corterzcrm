@@ -15,6 +15,7 @@ import {
   Loader2,
   MessageCircle,
   Package,
+  Paperclip,
   Phone,
   RotateCcw,
   Send,
@@ -27,7 +28,9 @@ import {
   ZoomIn,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ContributeModal } from "@/components/assistant/contribute-modal";
 import { UnlockPickerModal } from "@/components/assistant/unlock-picker-modal";
 import type {
   CrmAiActionProposal,
@@ -185,9 +188,12 @@ export function CrmAiClient({
   quickModels?: QuickModelOption[];
   unlockGuides?: UnlockGuideOption[];
 }) {
+  const router = useRouter();
   const isStaff = userRole === "admin" || userRole === "employee";
   const [input, setInput] = useState("");
   const [unlockPickerOpen, setUnlockPickerOpen] = useState(false);
+  const [contributeOpen, setContributeOpen] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -277,6 +283,23 @@ export function CrmAiClient({
       {/* WhatsApp Wallpaper Chat Body */}
       <main style={WHATSAPP_WALLPAPER_STYLE} className="flex-1 overflow-y-auto px-3 py-3 sm:px-4">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5">
+          {uploadNotice && (
+            <div className="flex justify-center">
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-[#E7FCE3] px-4 py-2 text-xs font-bold text-[#008069] shadow-xs">
+                <Check size={15} className="shrink-0" aria-hidden />
+                <span>{uploadNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadNotice(null)}
+                  className="mr-1 rounded-full p-0.5 hover:bg-black/5"
+                  aria-label="סגירת הודעה"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {messages.length === 0 && unlockGuides.length > 0 && (
             <div className="flex flex-col items-center justify-center py-8 px-2">
               <button
@@ -653,6 +676,16 @@ export function CrmAiClient({
           }}
           className="mx-auto flex w-full max-w-3xl items-center gap-2"
         >
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => setContributeOpen(true)}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#54656F] shadow-[0_1px_1px_rgba(11,20,26,0.1)] transition hover:bg-[#E7FCE3] hover:text-[#008069] disabled:opacity-45"
+            aria-label="העלאת תמונת קודים או קובץ למאגר"
+            title="הוסף תמונת קודים / קובץ / פתיחת הגבלה"
+          >
+            <Paperclip size={19} />
+          </button>
           <input
             type="text"
             value={input}
@@ -680,6 +713,23 @@ export function CrmAiClient({
         onClose={() => setUnlockPickerOpen(false)}
         guides={unlockGuides}
         onSelectPrompt={(prompt) => submitQuestion(prompt)}
+      />
+
+      <ContributeModal
+        open={contributeOpen}
+        onClose={() => setContributeOpen(false)}
+        endpoint="/api/ai/contribute"
+        guides={unlockGuides}
+        onSuccess={(res) => {
+          const kindLabel = res.category === "faults" ? "תקלות וקודים" : "פתיחת הגבלה";
+          setUploadNotice(`נשמר בהצלחה במאגר (${kindLabel}) עבור ${res.model} (${res.device})!`);
+          router.refresh();
+          submitQuestion(
+            res.category === "unlocks"
+              ? `איך פותחים הגבלה ב-${res.model}?`
+              : `מה התקלות הנפוצות וקודי השגיאה של ${res.model}?`,
+          );
+        }}
       />
 
       {lightbox && (
