@@ -18,7 +18,6 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
-  Sparkles,
   Unlock,
   Video,
   Wrench,
@@ -38,14 +37,6 @@ import type {
   QuickModelOption,
   UnlockGuideOption,
 } from "@/lib/assistant/tools";
-
-const QUICK_PROMPTS = [
-  "איך פותחים הגבלה במקס 6?",
-  "מה קודי התקלה הנפוצים במאגר?",
-  "מה אזל או במלאי נמוך כרגע?",
-  "תשווה בין מקס 6 לסופרה 4",
-  "אופניים מומלצים עד 5500 ש״ח",
-];
 
 const SEVERITY_LABELS: Record<string, { label: string; cls: string }> = {
   נפוצה: { label: "נפוצה", cls: "bg-amber-50 text-amber-800 border-amber-200" },
@@ -677,14 +668,14 @@ export function AssistantPortalClient({
           </div>
         </div>
 
-        {/* Single Dedicated Models Button (Unlock + Common Faults & Codes) */}
-        {unlockGuides.length > 0 && (
+        {/* Compact Red Models Button in Header once chat has messages */}
+        {unlockGuides.length > 0 && messages.length > 0 && (
           <div className="flex w-full min-w-0 items-center justify-between gap-2 border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => setUnlockPickerOpen(true)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50 sm:w-auto sm:text-[13px]"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#DC2626] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#B91C1C] disabled:opacity-50 sm:w-auto sm:text-[13px]"
             >
               <Bike size={15} aria-hidden />
               <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
@@ -706,29 +697,17 @@ export function AssistantPortalClient({
             </span>
           </div>
 
-          {messages.length === 0 && (
-            <div className="flex justify-end">
-              <div className="w-full max-w-[92%] rounded-2xl rounded-tl-xs bg-white px-4 py-3.5 shadow-[0_1px_1px_rgba(11,20,26,0.13)] sm:max-w-[85%]">
-                <div className="flex items-center gap-1.5 text-[#008069]">
-                  <Sparkles size={16} aria-hidden />
-                  <h2 className="text-sm font-bold">שלום! אני הסוכן החכם של Cortez 👋</h2>
-                </div>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-[#3B4A54]">
-                  תרגיש בבית — שלח לי הודעה רגילה בדיוק כמו בוואטסאפ על קודי תקלה, הוראות פתיחת הגבלה, חלקים במלאי או השוואת דגמים, ואני אחזיר לך מיד תשובה עם תמונות וסרטונים מהמאגר.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {QUICK_PROMPTS.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => submitQuestion(prompt)}
-                      className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1.5 text-right text-xs font-medium text-[#008069] transition hover:bg-[#D9FDD3]"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {messages.length === 0 && unlockGuides.length > 0 && (
+            <div className="flex flex-col items-center justify-center py-8 px-2">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setUnlockPickerOpen(true)}
+                className="flex w-full max-w-md items-center justify-center gap-3 rounded-2xl bg-[#DC2626] px-5 py-4 text-base font-extrabold text-white shadow-lg ring-4 ring-red-600/15 transition hover:bg-[#B91C1C] active:scale-[0.98] disabled:opacity-50"
+              >
+                <Bike size={22} aria-hidden />
+                <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
+              </button>
             </div>
           )}
 

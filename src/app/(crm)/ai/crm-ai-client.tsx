@@ -19,7 +19,6 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
-  Sparkles,
   Unlock,
   UserRound,
   Wrench,
@@ -192,23 +191,6 @@ export function CrmAiClient({
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const quickPrompts = isStaff
-    ? [
-        "תן לי תמונת מצב היום",
-        "תראה הזמנות חדשות",
-        "בקשות זיכוי ממתינות",
-        "תיקונים פתוחים במעבדה",
-        "איך פותחים הגבלה בנוקס?",
-        "תזמין MAX 6 ב-6800",
-      ]
-    : [
-        "מה מצב ההזמנות שלי?",
-        "תזמין MAX 6 ב-6800",
-        "איך פותחים הגבלה במקס 6?",
-        "אילו פריטים יש במלאי?",
-        "תשווה בין מקס 6 לסופרה 4",
-      ];
-
   const transport = useMemo(
     () => new DefaultChatTransport({ api: "/api/ai/chat" }),
     [],
@@ -277,13 +259,13 @@ export function CrmAiClient({
           </button>
         </div>
 
-        {unlockGuides.length > 0 && (
+        {unlockGuides.length > 0 && messages.length > 0 && (
           <div className="flex items-center justify-between gap-2 border-b border-[#D1D7DB] bg-[#F0F2F5] px-3 py-2">
             <button
               type="button"
               disabled={isBusy}
               onClick={() => setUnlockPickerOpen(true)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#00A884] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#008F72] disabled:opacity-50 sm:w-auto sm:text-[13px]"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#DC2626] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#B91C1C] disabled:opacity-50 sm:w-auto sm:text-[13px]"
             >
               <Bike size={15} aria-hidden />
               <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
@@ -295,31 +277,17 @@ export function CrmAiClient({
       {/* WhatsApp Wallpaper Chat Body */}
       <main style={WHATSAPP_WALLPAPER_STYLE} className="flex-1 overflow-y-auto px-3 py-3 sm:px-4">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5">
-          {messages.length === 0 && (
-            <div className="flex justify-end">
-              <div className="w-full max-w-[92%] rounded-2xl rounded-tl-xs bg-white px-4 py-3.5 shadow-[0_1px_1px_rgba(11,20,26,0.13)] sm:max-w-[85%]">
-                <div className="flex items-center gap-1.5 text-[#008069]">
-                  <Sparkles size={16} aria-hidden />
-                  <h2 className="text-sm font-bold m-0">היי {userName}! מה נבצע עכשיו?</h2>
-                </div>
-                <p className="mt-1.5 text-[13px] text-[#3B4A54] leading-relaxed">
-                  {isStaff
-                    ? "אפשר לבקש ממני תמונת מצב, לפתוח הזמנה, להעביר סטטוס הזמנה/תיקון, לאשר זיכוי, לעדכן כמות מלאי, להוסיף פתיחה חדשה או לשאול על כל דגם."
-                    : "אפשר לבקש ממני לפתוח הזמנה מהירה, לבדוק את ההזמנות שלך, להגיש בקשת זיכוי, לפתוח לקוח חדש, לבדוק מלאי או לקבל הוראות פתיחת הגבלה."}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {quickPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => submitQuestion(prompt)}
-                      className="rounded-full border border-[#00A884]/30 bg-[#E7FCE3]/70 px-3 py-1.5 text-right text-xs font-medium text-[#008069] hover:bg-[#D9FDD3]"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {messages.length === 0 && unlockGuides.length > 0 && (
+            <div className="flex flex-col items-center justify-center py-8 px-2">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setUnlockPickerOpen(true)}
+                className="flex w-full max-w-md items-center justify-center gap-3 rounded-2xl bg-[#DC2626] px-5 py-4 text-base font-extrabold text-white shadow-lg ring-4 ring-red-600/15 transition hover:bg-[#B91C1C] active:scale-[0.98] disabled:opacity-50"
+              >
+                <Bike size={22} aria-hidden />
+                <span>כל הדגמים · פתיחת הגבלה ותקלות ({unlockGuides.length})</span>
+              </button>
             </div>
           )}
 
