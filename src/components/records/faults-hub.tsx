@@ -7,10 +7,12 @@ import {
   AlertTriangle,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
   Plus,
   Save,
   Search,
   Unlock,
+  X,
 } from "lucide-react";
 import { newRequestId, requestJson } from "@/lib/client-api";
 import { embedVideoUrl, formatBytes, formatDate } from "@/lib/presentation";
@@ -34,6 +36,15 @@ export function hasModelUnlock(guide: FaultGuide): boolean {
   );
 }
 
+export function hasModelFaultContent(guide: FaultGuide): boolean {
+  return Boolean(
+    guide.commonFaults.length > 0
+      || guide.photos.length > 0
+      || guide.attachments.some((att) => att.kind === "file")
+      || guide.notes.trim().length > 0,
+  );
+}
+
 export function FaultsModuleHub({
   records,
   catalogModels,
@@ -52,6 +63,7 @@ export function FaultsModuleHub({
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
   const [onlyWithUnlock, setOnlyWithUnlock] = useState<boolean>(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ url: string; name: string } | null>(null);
 
   // Quick Modal 1: Add Common Fault & Assign to Model
   const [faultModalOpen, setFaultModalOpen] = useState(false);
@@ -124,9 +136,19 @@ export function FaultsModuleHub({
     });
   }, [records, selectedModelFilter, selectedDeviceFilter, searchQuery]);
 
+  // Show ALL filtered models in "תקלות נפוצות" — NEVER hide guides that have photos, files, or notes!
+  // Prioritize models with commonFaults or diagnostic photos/files at the very top.
   const faultTabModels = useMemo(() => {
-    const withFaults = filteredRecords.filter((g) => g.commonFaults.length > 0);
-    return withFaults.length > 0 ? withFaults : filteredRecords;
+    const score = (g: FaultGuide) =>
+      (g.commonFaults.length > 0 ? 100 : 0)
+      + (g.photos.length > 0 ? 40 : 0)
+      + (g.attachments.some((a) => a.kind === "file") ? 20 : 0)
+      + (g.notes.trim() ? 10 : 0);
+
+    const withContent = filteredRecords.filter((g) => hasModelFaultContent(g));
+    const others = filteredRecords.filter((g) => !hasModelFaultContent(g));
+    withContent.sort((a, b) => score(b) - score(a) || b.updatedAt.localeCompare(a.updatedAt));
+    return [...withContent, ...others];
   }, [filteredRecords]);
 
   // For the general "פתיחות הגבלה" tab: show models with unlocks first, or all filtered models
@@ -589,21 +611,36 @@ export function FaultsModuleHub({
                         </div>
                       </div>
 
-                      {guide.commonFaults.length === 0 ? (
-                        <div className="fault-empty-inline">
-                          <p className="muted">טרם נרשמו תקלות נפוצות לדגם זה.</p>
-                          {canEdit && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openFaultModalForModel(guide.model)}
-                            >
-                              <Plus size={14} /> הוספת תקלה לדגם
-                            </Button>
-                          )}
+                      {guide.summary && (
+                        <p className="muted" style={{ margin: 0, fontSize: "0.86rem" }}>
+                          {guide.summary}
+                        </p>
+                      )}
+
+                      {guide.photos.length > 0 && (
+                        <div className="fault-hub-photos-strip" aria-label={`תמונות אבחון עבור ${guide.model}`}>
+                          {guide.photos.map((photo) => {
+                            const url = `/api/images/faults/${guide.id}/${photo.id}`;
+                            return (
+                              <button
+                                key={photo.id}
+                                type="button"
+                                className="fault-hub-photo-thumb"
+                                onClick={() => setLightboxPhoto({ url, name: `${guide.model} — ${photo.name}` })}
+                                title={`הגדלת תמונה: ${photo.name}`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={url} alt={photo.name} loading="lazy" />
+                                <span className="fault-hub-photo-badge" aria-hidden>
+                                  <ImageIcon size={12} />
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
-                      ) : (
+                      )}
+
+                      {guide.commonFaults.length > 0 && (
                         <div className="fault-cards-grid">
                           {guide.commonFaults.map((item) => (
                             <article className="fault-card" key={item.id}>
@@ -639,6 +676,47 @@ export function FaultsModuleHub({
                               )}
                             </article>
                           ))}
+                        </div>
+                      )}
+
+                      {guide.notes && (
+                        <div className="fault-card-block is-solution">
+                          <small>הערות טכניות</small>
+                          <p>{guide.notes}</p>
+                        </div>
+                      )}
+
+                      {uploadedFiles.length > 0 && (
+                        <div className="fault-hub-files-row">
+                          {uploadedFiles.map((att) => (
+                            <a
+                              key={att.id}
+                              href={`/api/attachments/faults/${guide.id}/${att.id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="fault-hub-file-pill"
+                            >
+                              <FileText size={13} aria-hidden />
+                              <span>{att.name}</span>
+                              <small>({formatBytes(att.bytes)})</small>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                      {!hasModelFaultContent(guide) && (
+                        <div className="fault-empty-inline">
+                          <p className="muted">טרם נרשמו תקלות נפוצות לדגם זה (קיימת פתיחת הגבלה בחוצץ השני).</p>
+                          {canEdit && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openFaultModalForModel(guide.model)}
+                            >
+                              <Plus size={14} /> הוספת תקלה לדגם
+                            </Button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -982,6 +1060,39 @@ export function FaultsModuleHub({
           </div>
         </form>
       </Modal>
+
+      {lightboxPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxPhoto.name}
+          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90dvh] max-w-4xl flex-col items-center gap-3"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              className="absolute -top-3 left-0 rounded-full bg-white p-2 text-slate-900 shadow-lg"
+              aria-label="סגירת תמונה"
+            >
+              <X size={18} />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxPhoto.url}
+              alt={lightboxPhoto.name}
+              className="max-h-[80dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            />
+            <p className="rounded-full bg-black/75 px-4 py-1.5 text-xs font-medium text-white">
+              {lightboxPhoto.name}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1183,9 +1183,214 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 8px; }
   margin-bottom: 16px;
 }
 
-@media (max-width: 680px) {
+.fault-hub-photos-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fault-hub-photo-thumb {
+  position: relative;
+  width: 112px;
+  height: 88px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #f1f5f9;
+  padding: 0;
+  cursor: pointer;
+}
+
+.fault-hub-photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fault-hub-photo-badge {
+  position: absolute;
+  bottom: 5px;
+  left: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+}
+
+.fault-hub-files-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fault-hub-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--foreground);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  max-width: 100%;
+}
+
+.fault-hub-file-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .faults-hub-wrapper {
+    gap: 12px;
+    min-width: 0;
+  }
+
   .faults-general-tabs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .faults-giant-tab {
+    padding: 11px 10px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+
+  .faults-giant-tab-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    flex-shrink: 0;
+  }
+
+  .faults-giant-tab-copy strong {
+    font-size: 0.88rem;
+    line-height: 1.2;
+  }
+
+  .faults-giant-tab-copy span {
+    display: none;
+  }
+
+  .faults-active-tab-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+
+  .faults-quick-actions-buttons {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .faults-quick-actions-buttons > .button {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 10px;
+    font-size: 0.82rem;
+  }
+
+  .faults-filter-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .faults-filter-row .search-field {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .faults-filter-row input,
+  .faults-filter-row select {
+    font-size: 16px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .faults-model-pills-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 10px;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+
+  .faults-model-pills-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fault-model-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    padding: 4px 11px;
+  }
+
+  .faults-by-model-stack,
+  .unlocks-by-model-stack {
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .faults-model-group,
+  .unlock-model-showcase-card {
+    padding: 13px;
+    gap: 10px;
+    border-radius: 12px;
+    min-width: 0;
+  }
+
+  .faults-model-group-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-bottom: 10px;
+  }
+
+  .faults-model-group-head h3 {
+    font-size: 1.02rem;
+  }
+
+  .faults-model-group-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+
+  .faults-model-group-actions > * {
+    justify-content: center;
+    font-size: 0.8rem;
+  }
+
+  .fault-cards-grid {
     grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .fault-card {
+    padding: 12px;
+    gap: 8px;
   }
 }
 
